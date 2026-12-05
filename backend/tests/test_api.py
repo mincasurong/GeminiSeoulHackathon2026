@@ -1,5 +1,8 @@
+import io
+import uuid
 from fastapi.testclient import TestClient
-from main import app
+from main import app, VLA_RATE_LIMIT_MAX_REQUESTS, _rate_limit_buckets
+from storage import issue_session_token, verify_session_token
 
 client = TestClient(app)
 
@@ -18,6 +21,16 @@ def test_health_endpoint():
     data = response.json()
     assert data["status"] == "healthy"
 
+    healthz_res = client.get("/healthz")
+    assert healthz_res.status_code == 200
+    assert healthz_res.json()["status"] == "healthy"
+
+    cfg_res = client.get("/api/config")
+    assert cfg_res.status_code == 200
+    cfg = cfg_res.json()
+    assert cfg["defaultEngine"] == "gemini-4-hydrogen"
+    assert "gcpProjectId" in cfg
+
 
 def test_engines_endpoint():
     response = client.get("/api/engines")
@@ -26,7 +39,7 @@ def test_engines_endpoint():
     assert "engines" in data
     ids = [e["id"] for e in data["engines"]]
     assert "gemini-4-argon" in ids
-    assert "gemini-3.8-flash" in ids
+    assert "gemini-4-hydrogen" in ids
 
 
 def test_graph_endpoint_empty():
@@ -39,25 +52,40 @@ def test_graph_endpoint_empty():
     assert len(data["nodes"]) >= 1
     first = data["nodes"][0]
     assert first.get("parametric_svg", "").startswith("data:image/svg+xml;base64,")
-    assert len(first.get("locations", [])) >= 1
+    locations = first.get("locations", [])
+    assert len(locations) >= 7
+    loc_by_id = {loc["object_id"]: loc for loc in locations}
+    assert "elevator" in loc_by_id
+    assert loc_by_id["elevator"]["ymin"] == 11.5
+    assert loc_by_id["elevator"]["xmin"] == 39.8
 
 
 def test_workspace_and_tier_switching():
-    res = client.get("/api/workspace?workspace_id=test_tenant")
+    tenant_id = f"test_tenant_{uuid.uuid4().hex[:8]}"
+    res = client.get(f"/api/workspace?workspace_id={tenant_id}")
     assert res.status_code == 200
     ws = res.json()
-    assert ws["workspace_id"] == "test_tenant"
+    assert ws["workspace_id"] == tenant_id
     assert ws["tier"] == "free"
 
+    client.cookies.clear()
     unpaid_res = client.post(
         "/api/workspace/tier",
-        json={"workspace_id": "test_tenant", "tier": "enterprise", "user_email": "user@example.com"},
+        json={"workspace_id": tenant_id, "tier": "enterprise", "user_email": "user@example.com"},
     )
     assert unpaid_res.status_code == 402
 
+    spoofed_admin_res = client.post(
+        "/api/workspace/tier",
+        json={"workspace_id": tenant_id, "tier": "enterprise", "user_email": "produsoup@gmail.com"},
+    )
+    assert spoofed_admin_res.status_code == 401
+
+    admin_token = issue_session_token("produsoup@gmail.com", is_admin=True)
     admin_tier_res = client.post(
         "/api/workspace/tier",
-        json={"workspace_id": "test_tenant", "tier": "enterprise", "user_email": "produsoup@gmail.com"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"workspace_id": tenant_id, "tier": "enterprise", "user_email": "produsoup@gmail.com"},
     )
     assert admin_tier_res.status_code == 200
     updated = admin_tier_res.json()
@@ -84,8 +112,32 @@ def test_workspace_and_tier_switching():
     assert hist_res.status_code == 200
     assert hist_res.json()["count"] >= 1
 
+    unauth_cancel_res = client.post(
+        "/api/billing/cancel",
+        json={
+            "workspace_id": "paid_tenant",
+            "user_email": "buyer@example.com",
+            "order_id": checkout_data["receipt"]["order_id"],
+        },
+    )
+    assert unauth_cancel_res.status_code == 401
+
+    other_token = issue_session_token("intruder@example.com", is_admin=False)
+    forbidden_cancel_res = client.post(
+        "/api/billing/cancel",
+        headers={"Authorization": f"Bearer {other_token}"},
+        json={
+            "workspace_id": "paid_tenant",
+            "user_email": "buyer@example.com",
+            "order_id": checkout_data["receipt"]["order_id"],
+        },
+    )
+    assert forbidden_cancel_res.status_code == 403
+
+    buyer_token = issue_session_token("buyer@example.com", is_admin=False)
     cancel_res = client.post(
         "/api/billing/cancel",
+        headers={"Authorization": f"Bearer {buyer_token}"},
         json={
             "workspace_id": "paid_tenant",
             "user_email": "buyer@example.com",
@@ -144,12 +196,31 @@ def test_node_detail_not_found():
 
 
 def test_runtime_config_and_google_oauth_verify():
+    client.cookies.clear()
     cfg_res = client.get("/api/config")
     assert cfg_res.status_code == 200
     cfg = cfg_res.json()
     assert cfg["service"] == "SPATIAL_OS Cloud"
     assert "googleClientId" in cfg
 
+    unauth_overview = client.get("/api/admin/overview?admin_email=produsoup@gmail.com")
+    assert unauth_overview.status_code == 401
+
+    unauth_tier_override = client.post(
+        "/api/admin/user-tier",
+        json={
+            "admin_email": "produsoup@gmail.com",
+            "target_email": "architect@spatialos.ai",
+            "workspace_id": "architect_spatialos_ai",
+            "tier": "pro",
+        },
+    )
+    assert unauth_tier_override.status_code == 401
+
+    client.post(
+        "/api/workspace/tier",
+        json={"workspace_id": "architect_spatialos_ai", "tier": "free"},
+    )
     auth_res = client.post(
         "/api/auth/google/verify",
         json={"email": "architect@spatialos.ai", "name": "Lead Architect"},
@@ -157,11 +228,35 @@ def test_runtime_config_and_google_oauth_verify():
     assert auth_res.status_code == 200
     auth_data = auth_res.json()
     assert auth_data["success"] is True
+    assert "session_token" in auth_data
+    user_token = auth_data["session_token"]
+    verified_user = verify_session_token(user_token)
+    assert verified_user is not None
+    assert verified_user["email"] == "architect@spatialos.ai"
+    assert verified_user["is_admin"] is False
     assert auth_data["profile"]["email"] == "architect@spatialos.ai"
     assert auth_data["profile"]["name"] == "Lead Architect"
     assert auth_data["profile"]["is_admin"] is False
     assert auth_data["workspace"]["workspace_id"] == "architect_spatialos_ai"
     assert auth_data["workspace"]["tier"] == "free"
+
+    forbidden_res = client.get(
+        "/api/admin/overview?admin_email=architect@spatialos.ai",
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+    assert forbidden_res.status_code == 403
+
+    forbidden_tier_res = client.post(
+        "/api/admin/user-tier",
+        headers={"Authorization": f"Bearer {user_token}"},
+        json={
+            "admin_email": "produsoup@gmail.com",
+            "target_email": "architect@spatialos.ai",
+            "workspace_id": "architect_spatialos_ai",
+            "tier": "pro",
+        },
+    )
+    assert forbidden_tier_res.status_code == 403
 
     admin_res = client.post(
         "/api/auth/google/verify",
@@ -171,12 +266,80 @@ def test_runtime_config_and_google_oauth_verify():
     admin_data = admin_res.json()
     assert admin_data["profile"]["is_admin"] is True
     assert admin_data["profile"]["role"] == "admin"
+    admin_token = admin_data["session_token"]
+    verified_admin = verify_session_token(admin_token)
+    assert verified_admin is not None
+    assert verified_admin["is_admin"] is True
 
-    forbidden_res = client.get("/api/admin/overview?admin_email=architect@spatialos.ai")
-    assert forbidden_res.status_code == 403
-
-    overview_res = client.get("/api/admin/overview?admin_email=produsoup@gmail.com")
+    overview_res = client.get(
+        "/api/admin/overview?admin_email=produsoup@gmail.com",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
     assert overview_res.status_code == 200
     overview = overview_res.json()
     assert overview["status"] == "ok"
     assert overview["total_users"] >= 2
+
+    admin_override_res = client.post(
+        "/api/admin/user-tier",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "admin_email": "produsoup@gmail.com",
+            "target_email": "architect@spatialos.ai",
+            "workspace_id": "architect_spatialos_ai",
+            "tier": "pro",
+        },
+    )
+    assert admin_override_res.status_code == 200
+    assert admin_override_res.json()["workspace"]["tier"] == "pro"
+
+    reset_res = client.post(
+        "/api/admin/user-tier",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "admin_email": "produsoup@gmail.com",
+            "target_email": "architect@spatialos.ai",
+            "workspace_id": "architect_spatialos_ai",
+            "tier": "free",
+        },
+    )
+    assert reset_res.status_code == 200
+    assert reset_res.json()["workspace"]["tier"] == "free"
+    client.cookies.clear()
+
+
+def test_upload_size_limit_and_rate_limiting():
+    oversized_bytes = b"x" * (15 * 1024 * 1024 + 128)
+    files = [("images", ("huge.jpg", io.BytesIO(oversized_bytes), "image/jpeg"))]
+    upload_res = client.post(
+        "/api/upload-node",
+        data={"node_name": "Oversized Room", "engine": "gemini-4-hydrogen", "workspace_id": "default"},
+        files=files,
+    )
+    assert upload_res.status_code == 413
+
+    test_ip = "203.0.113.99"
+    _rate_limit_buckets.pop(test_ip, None)
+    for _ in range(VLA_RATE_LIMIT_MAX_REQUESTS):
+        res = client.post(
+            "/api/query-planner",
+            headers={"X-Forwarded-For": test_ip},
+            json={
+                "user_query": "Navigate to the golden_door",
+                "current_node": "Building Elevator Lobby and Stairwell",
+                "engine": "gemini-4-argon",
+            },
+        )
+        assert res.status_code == 200
+
+    throttled_res = client.post(
+        "/api/query-planner",
+        headers={"X-Forwarded-For": test_ip},
+        json={
+            "user_query": "Navigate to the golden_door",
+            "current_node": "Building Elevator Lobby and Stairwell",
+            "engine": "gemini-4-argon",
+        },
+    )
+    assert throttled_res.status_code == 429
+    _rate_limit_buckets.pop(test_ip, None)

@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import asyncio
 import logging
 import base64
@@ -8,11 +9,11 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 import networkx as nx
 import uvicorn
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, Response, status
+from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
@@ -34,7 +35,10 @@ from storage import (
     DEFAULT_GOOGLE_CLIENT_ID,
     GCP_PROJECT_ID,
     FIRESTORE_COLLECTION,
+    SESSION_COOKIE_NAME,
     is_admin_email,
+    issue_session_token,
+    verify_session_token,
     _sync_user_to_firestore,
     compute_polygon_from_keypoints,
     derive_default_locations,
@@ -69,9 +73,14 @@ def _sync_legacy_globals(workspace_id: str = "default") -> None:
 
 def _seed_default_sample_topology(workspace_id: str = "default") -> None:
     store.ensure_workspace(workspace_id)
-    if store.node_data.get(workspace_id):
-        _sync_legacy_globals("default")
-        return
+    existing_nodes = store.node_data.get(workspace_id, {})
+    default_node_name = "Building Elevator Lobby and Stairwell"
+    if existing_nodes:
+        existing_sample = existing_nodes.get(default_node_name)
+        anchors = (existing_sample or {}).get("static_anchors") or []
+        if not existing_sample or (anchors and anchors[0].get("bbox")):
+            _sync_legacy_globals("default")
+            return
 
     possible_paths = [
         os.path.join(os.path.dirname(__file__), "out", "topology.json"),
@@ -84,11 +93,12 @@ def _seed_default_sample_topology(workspace_id: str = "default") -> None:
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     sample = json.load(f)
-                node_name = sample.get("node_name", "Building Elevator Lobby and Stairwell")
+                node_name = sample.get("node_name", default_node_name)
                 rg = sample.setdefault("room_geometry", {})
                 rg.setdefault("flooring_material", "Polished grey marble tiles with subtle veining")
                 rg.setdefault("wall_finish", "Light travertine stone panels with brushed steel & brass trim")
-                rg["polygon_points"] = compute_polygon_from_keypoints(sample)
+                if not rg.get("polygon_points"):
+                    rg["polygon_points"] = compute_polygon_from_keypoints(sample)
                 locs = derive_default_locations(sample)
                 param_svg = generate_parametric_svg_data_url(sample, locs)
                 default_map_img = "/default_blueprint.png"
@@ -156,13 +166,103 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+DEFAULT_CORS_ORIGINS = [
+    "https://geminispace-mincasurong.cloud.run",
+    "https://geminispace.mincasurong.com",
+    "https://geminispace-app-551236665243.asia-northeast1.run.app",
+    "https://geminispace-app-y74wbjgg5a-an.a.run.app",
+    "http://localhost:3000",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+]
+extra_cors_origins = [
+    o.strip()
+    for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+CORS_ALLOWED_ORIGINS = list(dict.fromkeys(DEFAULT_CORS_ORIGINS + extra_cors_origins))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
+VLA_RATE_LIMIT_MAX_REQUESTS = int(os.environ.get("VLA_RATE_LIMIT_PER_MIN", "20"))
+VLA_RATE_LIMIT_WINDOW_SECONDS = 60.0
+_rate_limit_buckets: Dict[str, List[float]] = {}
+
+
+def _check_vla_rate_limit(request: Request) -> None:
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        client_ip = forwarded_for.split(",")[0].strip()
+    else:
+        client_ip = (request.client.host if request.client else "unknown") or "unknown"
+
+    now = time.time()
+    cutoff = now - VLA_RATE_LIMIT_WINDOW_SECONDS
+    timestamps = [ts for ts in _rate_limit_buckets.get(client_ip, []) if ts > cutoff]
+    if len(timestamps) >= VLA_RATE_LIMIT_MAX_REQUESTS:
+        _rate_limit_buckets[client_ip] = timestamps
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Rate limit exceeded ({VLA_RATE_LIMIT_MAX_REQUESTS} requests per minute). Please retry shortly.",
+        )
+    timestamps.append(now)
+    _rate_limit_buckets[client_ip] = timestamps
+
+
+def _extract_session_token(request: Request) -> Optional[str]:
+    auth_header = request.headers.get("Authorization") or request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            return token
+    x_token = request.headers.get("X-Session-Token") or request.headers.get("x-session-token")
+    if x_token and x_token.strip():
+        return x_token.strip()
+    cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if cookie_token and cookie_token.strip():
+        return cookie_token.strip()
+    return None
+
+
+def _require_verified_session(request: Request) -> Dict[str, Any]:
+    token = _extract_session_token(request)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required: missing session token.",
+        )
+    session = verify_session_token(token)
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session token.",
+        )
+    return session
+
+
+def _require_admin_session(request: Request, claimed_admin_email: Optional[str] = None) -> Dict[str, Any]:
+    session = _require_verified_session(request)
+    if not session.get("is_admin") or not is_admin_email(session.get("email")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges required.",
+        )
+    if claimed_admin_email:
+        clean_claimed = claimed_admin_email.strip().lower()
+        if clean_claimed and clean_claimed != session["email"].lower():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Session token does not match requested admin identity.",
+            )
+    return session
+
 
 _seed_default_sample_topology("default")
 
@@ -182,6 +282,8 @@ def get_runtime_config():
     return {
         "version": "4.0.0",
         "service": "SPATIAL_OS Cloud",
+        "gcpProjectId": GCP_PROJECT_ID,
+        "defaultEngine": "gemini-4-hydrogen",
         "googleClientId": (
             os.environ.get("GOOGLE_CLIENT_ID")
             or os.environ.get("NEXT_PUBLIC_GOOGLE_CLIENT_ID")
@@ -190,23 +292,47 @@ def get_runtime_config():
     }
 
 
+def _fetch_json_url(url_or_req, timeout: float = 5.0) -> Optional[Dict[str, Any]]:
+    with urllib.request.urlopen(url_or_req, timeout=timeout) as resp:
+        if resp.status == 200:
+            return json.loads(resp.read().decode("utf-8"))
+    return None
+
+
 @app.post("/api/auth/google/verify", tags=["Authentication"])
-async def verify_google_auth(payload: GoogleAuthVerifyPayload):
+async def verify_google_auth(payload: GoogleAuthVerifyPayload, response: Response):
     verified_email = (payload.email or "").strip()
     verified_name = (payload.name or "").strip()
     verified_picture = payload.avatarUrl
 
     if payload.idToken:
+        token_info = None
         try:
             url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(payload.idToken)}"
-            with urllib.request.urlopen(url, timeout=5) as resp:
-                if resp.status == 200:
-                    token_info = json.loads(resp.read().decode("utf-8"))
-                    verified_email = token_info.get("email") or verified_email
-                    verified_name = token_info.get("name") or token_info.get("given_name") or verified_name
-                    verified_picture = token_info.get("picture") or verified_picture
+            token_info = await asyncio.to_thread(_fetch_json_url, url, 5.0)
         except Exception as e:
             logger.warning(f"Google id_token verification fallback: {e}")
+
+        if token_info:
+            expected_client_id = (
+                os.environ.get("GOOGLE_CLIENT_ID")
+                or os.environ.get("NEXT_PUBLIC_GOOGLE_CLIENT_ID")
+                or DEFAULT_GOOGLE_CLIENT_ID
+            )
+            token_aud = (token_info.get("aud") or "").strip()
+            if token_aud not in {DEFAULT_GOOGLE_CLIENT_ID, expected_client_id}:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Google id_token audience (aud) does not match DEFAULT_GOOGLE_CLIENT_ID.",
+                )
+            verified_email = token_info.get("email") or verified_email
+            verified_name = token_info.get("name") or token_info.get("given_name") or verified_name
+            verified_picture = token_info.get("picture") or verified_picture
+        elif not payload.accessToken:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Google id_token.",
+            )
 
     if payload.accessToken and not verified_email:
         try:
@@ -214,12 +340,11 @@ async def verify_google_auth(payload: GoogleAuthVerifyPayload):
                 "https://www.googleapis.com/oauth2/v3/userinfo",
                 headers={"Authorization": f"Bearer {payload.accessToken}"},
             )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                if resp.status == 200:
-                    user_info = json.loads(resp.read().decode("utf-8"))
-                    verified_email = user_info.get("email") or verified_email
-                    verified_name = user_info.get("name") or user_info.get("given_name") or verified_name
-                    verified_picture = user_info.get("picture") or verified_picture
+            user_info = await asyncio.to_thread(_fetch_json_url, req, 5.0)
+            if user_info:
+                verified_email = user_info.get("email") or verified_email
+                verified_name = user_info.get("name") or user_info.get("given_name") or verified_name
+                verified_picture = user_info.get("picture") or verified_picture
         except Exception as e:
             logger.warning(f"Google access_token userinfo fallback: {e}")
 
@@ -238,6 +363,21 @@ async def verify_google_auth(payload: GoogleAuthVerifyPayload):
     ws_slug = user_record["workspace_id"]
     _seed_default_sample_topology(ws_slug)
     ws_info = store.get_workspace_info(ws_slug)
+
+    session_token = issue_session_token(
+        user_record["email"],
+        is_admin=user_record["is_admin"],
+        workspace_id=ws_slug,
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session_token,
+        httponly=True,
+        samesite="lax",
+        secure=bool(os.environ.get("K_SERVICE")),
+        max_age=86400 * 7,
+        path="/",
+    )
 
     profile = UserProfileResponse(
         name=user_record["name"],
@@ -264,18 +404,19 @@ async def verify_google_auth(payload: GoogleAuthVerifyPayload):
 
     return {
         "success": True,
+        "session_token": session_token,
         "profile": profile.model_dump(),
         "workspace": ws_info,
     }
 
 
 @app.get("/api/admin/overview", tags=["Administration"])
-async def get_admin_overview(admin_email: str = Query(..., description="Authenticated admin email")):
-    if not is_admin_email(admin_email):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator privileges required."
-        )
+async def get_admin_overview(
+    request: Request,
+    admin_email: Optional[str] = Query(None, description="Authenticated admin email"),
+):
+    session = _require_admin_session(request, admin_email)
+    verified_admin_email = session["email"]
     users_list = store.list_users()
     all_nodes = []
     for ws_id, nodes_dict in store.node_data.items():
@@ -289,7 +430,7 @@ async def get_admin_overview(admin_email: str = Query(..., description="Authenti
             })
     return {
         "status": "ok",
-        "admin_email": admin_email,
+        "admin_email": verified_admin_email,
         "database": {
             "provider": "Google Cloud Firestore + SQLite Mirror",
             "collection": FIRESTORE_COLLECTION,
@@ -305,12 +446,8 @@ async def get_admin_overview(admin_email: str = Query(..., description="Authenti
 
 
 @app.post("/api/admin/user-tier", tags=["Administration"])
-async def admin_update_user_tier(payload: AdminUserTierUpdatePayload):
-    if not is_admin_email(payload.admin_email):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator privileges required."
-        )
+async def admin_update_user_tier(payload: AdminUserTierUpdatePayload, request: Request):
+    _require_admin_session(request, payload.admin_email)
     ws_info = store.set_workspace_tier(payload.workspace_id, payload.tier)
     target_key = payload.target_email.strip().lower()
     if target_key in store.users:
@@ -324,6 +461,7 @@ async def admin_update_user_tier(payload: AdminUserTierUpdatePayload):
 
 
 @app.get("/health", tags=["System"])
+@app.get("/healthz", tags=["System"])
 def health_check():
     return {"status": "healthy", "nodes_count": len(session_graph.nodes())}
 
@@ -340,8 +478,8 @@ async def get_engines():
                 badge="PRO v4"
             ),
             EngineInfo(
-                id="gemini-3.8-flash",
-                name="Gemini 3.8 Flash (Ultra-Low Latency VLA)",
+                id="gemini-4-hydrogen",
+                name="Gemini 4 Hydrogen (Ultra-Low Latency VLA)",
                 available=True,
                 tier="free",
                 badge="18ms FLASH"
@@ -364,14 +502,38 @@ async def get_workspace(workspace_id: str = Query("default")):
 
 
 @app.post("/api/workspace/tier", response_model=WorkspaceInfo, tags=["SaaS Workspace"])
-async def update_workspace_tier(payload: WorkspaceTierUpdatePayload):
+async def update_workspace_tier(payload: WorkspaceTierUpdatePayload, request: Request):
     _seed_default_sample_topology(payload.workspace_id)
     target_tier = payload.tier.strip().lower()
-    if target_tier != "free" and not is_admin_email(payload.user_email):
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Individual users can only use Free mode directly. Complete SaaS subscription checkout to upgrade to Pro or Enterprise."
-        )
+    if target_tier != "free":
+        token = _extract_session_token(request)
+        session = verify_session_token(token) if token else None
+        if not session:
+            if not is_admin_email(payload.user_email):
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail="Individual users can only use Free mode directly. Complete SaaS subscription checkout to upgrade to Pro or Enterprise."
+                )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Valid session token required to upgrade workspace tier."
+            )
+        req_email = (payload.user_email or "").strip().lower()
+        if req_email and req_email != session["email"].lower() and not session.get("is_admin"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Session token does not match requested user_email."
+            )
+        if not session.get("is_admin"):
+            paid_for_ws = any(
+                p.get("workspace_id") == payload.workspace_id and p.get("status") == "paid"
+                for p in store.payments
+            )
+            if not paid_for_ws:
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail="Individual users can only use Free mode directly. Complete SaaS subscription checkout to upgrade to Pro or Enterprise."
+                )
     return WorkspaceInfo(**store.set_workspace_tier(payload.workspace_id, target_tier))
 
 
@@ -404,11 +566,18 @@ async def get_billing_history(workspace_id: str = Query("default")):
 
 
 @app.post("/api/billing/cancel", response_model=BillingCancelResponse, tags=["SaaS Billing & Checkout"])
-async def cancel_billing_subscription(payload: BillingCancelPayload):
+async def cancel_billing_subscription(payload: BillingCancelPayload, request: Request):
+    session = _require_verified_session(request)
+    req_email = (payload.user_email or "").strip().lower()
+    if not session.get("is_admin") and req_email and req_email != session["email"].lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Session token does not match subscription user_email.",
+        )
     _seed_default_sample_topology(payload.workspace_id)
     res = store.cancel_subscription(
         workspace_id=payload.workspace_id,
-        user_email=payload.user_email,
+        user_email=payload.user_email or session["email"],
         order_id=payload.order_id,
     )
     ws_info = res["workspace"]
@@ -430,7 +599,12 @@ async def _read_uploaded_images(images: List[UploadFile], workspace_id: str) -> 
         )
     result = []
     for img in images:
-        content = await img.read()
+        content = await img.read(MAX_UPLOAD_IMAGE_BYTES + 1)
+        if len(content) > MAX_UPLOAD_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded image '{img.filename or 'image'}' exceeds the 15 MB maximum size limit.",
+            )
         result.append({
             "mime_type": img.content_type or "image/jpeg",
             "data": base64.b64encode(content).decode("utf-8")
@@ -438,7 +612,7 @@ async def _read_uploaded_images(images: List[UploadFile], workspace_id: str) -> 
     return result
 
 
-def _run_vla_pipeline(
+async def _run_vla_pipeline(
     gemini_images: List[Dict[str, str]],
     node_name: str,
     engine: str,
@@ -447,12 +621,15 @@ def _run_vla_pipeline(
     ws_info = store.ensure_workspace(workspace_id)
     effective_engine = engine
     if effective_engine not in ws_info["allowed_engines"] and effective_engine != "gemini":
-        effective_engine = "gemini-3.8-flash"
+        effective_engine = "gemini-4-hydrogen"
 
     yield {"step": 1, "status": "running", "label": "Step 1/3: Extracting SLAM keypoints & parametric topology..."}
 
-    actual_name, topology = VLAService.extract_topology(
-        gemini_images, node_name, engine=effective_engine
+    actual_name, topology = await asyncio.to_thread(
+        VLAService.extract_topology,
+        gemini_images,
+        node_name,
+        effective_engine,
     )
     rg = topology.setdefault("room_geometry", {})
     rg["polygon_points"] = compute_polygon_from_keypoints(topology)
@@ -468,7 +645,9 @@ def _run_vla_pipeline(
     }
 
     try:
-        map_image = VLAService.generate_birds_eye_view(gemini_images, topology)
+        map_image = await asyncio.to_thread(
+            VLAService.generate_birds_eye_view, gemini_images, topology
+        )
     except Exception as e:
         logger.warning(f"[Step 2/3] Fallback to Parametric CAD SVG: {e}")
         map_image = parametric_svg
@@ -478,9 +657,23 @@ def _run_vla_pipeline(
     locations = initial_locations
     if map_image.startswith("data:image/png") or map_image.startswith("data:image/jpeg"):
         try:
-            locations = VLAService.locate_objects_in_map(map_image, topology)
+            locations = await asyncio.to_thread(
+                VLAService.locate_objects_in_map, map_image, topology
+            )
         except Exception as e:
             logger.warning(f"[Step 3/3] Fallback to parametric bounds: {e}")
+
+    loc_by_id = {loc["object_id"]: loc for loc in locations if "object_id" in loc}
+    for a in topology.get("static_anchors", []):
+        aid = a.get("anchor_id")
+        if aid in loc_by_id:
+            l = loc_by_id[aid]
+            a["bbox"] = [l["ymin"], l["xmin"], l["ymax"], l["xmax"]]
+    for d in topology.get("dynamic_objects", []):
+        oid = d.get("object_id")
+        if oid in loc_by_id:
+            l = loc_by_id[oid]
+            d["bbox"] = [l["ymin"], l["xmin"], l["ymax"], l["xmax"]]
 
     parametric_svg = generate_parametric_svg_data_url(topology, locations)
     store.save_node(
@@ -510,15 +703,17 @@ def _run_vla_pipeline(
 
 @app.post("/api/upload-node", response_model=UploadNodeResponse, tags=["VLA Pipeline"])
 async def upload_node(
+    request: Request,
     node_name: str = Form(...),
     images: List[UploadFile] = File(...),
     engine: str = Form("gemini-4-argon"),
     workspace_id: str = Form("default"),
 ):
+    _check_vla_rate_limit(request)
     gemini_images = await _read_uploaded_images(images, workspace_id)
     try:
         final_result = None
-        for evt in _run_vla_pipeline(gemini_images, node_name, engine, workspace_id):
+        async for evt in _run_vla_pipeline(gemini_images, node_name, engine, workspace_id):
             if evt.get("status") == "complete":
                 final_result = evt["result"]
         return final_result
@@ -532,16 +727,18 @@ async def upload_node(
 
 @app.post("/api/upload-node/stream", tags=["VLA Pipeline"])
 async def upload_node_stream(
+    request: Request,
     node_name: str = Form(...),
     images: List[UploadFile] = File(...),
     engine: str = Form("gemini-4-argon"),
     workspace_id: str = Form("default"),
 ):
+    _check_vla_rate_limit(request)
     gemini_images = await _read_uploaded_images(images, workspace_id)
 
     async def event_generator():
         try:
-            for evt in _run_vla_pipeline(gemini_images, node_name, engine, workspace_id):
+            async for evt in _run_vla_pipeline(gemini_images, node_name, engine, workspace_id):
                 if evt.get("status") == "complete":
                     payload = {
                         "step": 3,
@@ -560,7 +757,8 @@ async def upload_node_stream(
 
 
 @app.post("/api/chat", response_model=ChatResponse, tags=["Spatial Reasoning"])
-async def chat(payload: ChatPayload):
+async def chat(payload: ChatPayload, request: Request):
+    _check_vla_rate_limit(request)
     ws_id = payload.workspace_id or "default"
     _seed_default_sample_topology(ws_id)
     ws_nodes = store.node_data.get(ws_id, {})
@@ -586,13 +784,14 @@ async def chat(payload: ChatPayload):
         map_img = ws_maps.get(target_node) or ws_maps.get(unquoted_name)
         source_imgs = ws_imgs.get(target_node) or ws_imgs.get(unquoted_name)
 
-        response_text = VLAService.chat_with_environment(
+        response_text = await asyncio.to_thread(
+            VLAService.chat_with_environment,
             query=payload.query,
             topology=topology,
             history=payload.history,
             map_image_b64=map_img,
             source_images=source_imgs,
-            engine=payload.engine
+            engine=payload.engine,
         )
         return ChatResponse(response=response_text, node_name=target_node, engine=payload.engine)
     except Exception as e:
@@ -612,7 +811,8 @@ async def chat(payload: ChatPayload):
 
 
 @app.post("/api/query-planner", response_model=QueryPlannerResponse, tags=["Navigation"])
-async def query_planner(payload: QueryPayload):
+async def query_planner(payload: QueryPayload, request: Request):
+    _check_vla_rate_limit(request)
     ws_id = payload.workspace_id or "default"
     _seed_default_sample_topology(ws_id)
     g = store.graphs.get(ws_id, session_graph)
@@ -635,13 +835,14 @@ async def query_planner(payload: QueryPayload):
     }
 
     try:
-        result = VLAService.plan_trajectory(
+        result = await asyncio.to_thread(
+            VLAService.plan_trajectory,
             nodes=nodes_list,
             edges=edges_list,
             context_data=context_data,
             current_node=current_node,
             user_query=payload.user_query,
-            engine=payload.engine
+            engine=payload.engine,
         )
         plan_nodes = result.get("plan") or ([current_node] if current_node else [])
         dest_node = plan_nodes[-1] if plan_nodes else current_node

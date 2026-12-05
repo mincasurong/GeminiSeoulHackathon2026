@@ -14,6 +14,11 @@ import {
   getSavedUserProfile,
   clearSavedUserProfile,
   triggerGoogleOAuthLogin,
+  PAYMENT_PROMPT_USAGE_THRESHOLD,
+  getAppUsageCount,
+  incrementAppUsageCount,
+  hasAutoShownPaymentModal,
+  markAutoShownPaymentModal,
 } from "./googleAuth";
 
 export interface GraphNodeSummary {
@@ -35,7 +40,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
   const [viewMode, setViewMode] = useState<"MAP" | "GRAPH" | "FLEET" | "TWIN">("MAP");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [fontSize, setFontSize] = useState<"S" | "M" | "L">("M");
-  const [selectedEngine, setSelectedEngine] = useState<EngineType>("gemini-3.8-flash");
+  const [selectedEngine, setSelectedEngine] = useState<EngineType>("gemini-4-hydrogen");
   const [workspaceId, setWorkspaceId] = useState<string>(initialWorkspaceId);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -43,6 +48,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [robotApiUrl, setRobotApiUrl] = useState("http://localhost:8080/nav2/follow_waypoints");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [appUsageCount, setAppUsageCount] = useState<number>(0);
   const [systemLogs, setSystemLogs] = useState<string[]>([]);
   const [isBusy, setIsBusy] = useState(false);
 
@@ -51,6 +57,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
   }, []);
 
   useEffect(() => {
+    setAppUsageCount(getAppUsageCount());
     const saved = getSavedUserProfile();
     if (saved) {
       setUserProfile(saved);
@@ -59,6 +66,31 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       }
     }
   }, []);
+
+  const canShowPaymentWindow = Boolean(
+    userProfile?.is_admin ||
+      (workspaceInfo && workspaceInfo.tier !== "free") ||
+      (userProfile?.login_count && userProfile.login_count >= PAYMENT_PROMPT_USAGE_THRESHOLD) ||
+      appUsageCount >= PAYMENT_PROMPT_USAGE_THRESHOLD
+  );
+
+  const recordAppUsage = useCallback(() => {
+    const nextCount = incrementAppUsageCount();
+    setAppUsageCount(nextCount);
+    const isFreeUser =
+      !userProfile?.is_admin && (!workspaceInfo || workspaceInfo.tier === "free");
+    if (
+      nextCount >= PAYMENT_PROMPT_USAGE_THRESHOLD &&
+      isFreeUser &&
+      !hasAutoShownPaymentModal()
+    ) {
+      markAutoShownPaymentModal();
+      setIsSettingsOpen(true);
+      addSystemLog(
+        `[BILLING] Reached ${PAYMENT_PROMPT_USAGE_THRESHOLD} app uses on Free Mode — subscription options unlocked.`
+      );
+    }
+  }, [userProfile, workspaceInfo, addSystemLog]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -85,9 +117,32 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       try {
         const res = await fetch("/topology.json");
         if (res.ok) {
-          const sample = await res.json();
+          const sample: SpatialNode = await res.json();
           setTopology((prev) => prev || sample);
           setMapImage((prev) => prev || "/default_blueprint.png");
+          const fallbackLocs: ObjectLocation[] = [
+            ...(sample.static_anchors || [])
+              .filter((a) => Array.isArray(a.bbox) && a.bbox.length === 4)
+              .map((a) => ({
+                object_id: a.anchor_id,
+                ymin: a.bbox![0],
+                xmin: a.bbox![1],
+                ymax: a.bbox![2],
+                xmax: a.bbox![3],
+              })),
+            ...(sample.dynamic_objects || [])
+              .filter((d) => Array.isArray(d.bbox) && d.bbox.length === 4)
+              .map((d) => ({
+                object_id: d.object_id,
+                ymin: d.bbox![0],
+                xmin: d.bbox![1],
+                ymax: d.bbox![2],
+                xmax: d.bbox![3],
+              })),
+          ];
+          if (fallbackLocs.length > 0) {
+            setLocations((prev) => (prev.length > 0 ? prev : fallbackLocs));
+          }
         }
       } catch (offlineErr) {
         void offlineErr;
@@ -101,12 +156,16 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
 
   const handleGoogleAuthSuccess = useCallback(
     (profile: UserProfile) => {
+      // Never show the payment ("결제") window right after Google login
+      setIsSettingsOpen(false);
       setUserProfile(profile);
       if (profile.workspace_id) {
         setWorkspaceId(profile.workspace_id);
       }
       if (profile.is_admin) {
         setSelectedEngine("gemini-4-argon");
+      } else {
+        setSelectedEngine("gemini-4-hydrogen");
       }
       addSystemLog(
         `[AUTH] Signed in via Google OAuth as ${profile.name} (${profile.email})${
@@ -133,7 +192,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     setUserProfile(null);
     setIsAdminModalOpen(false);
     setWorkspaceId("default");
-    setSelectedEngine("gemini-3.8-flash");
+    setSelectedEngine("gemini-4-hydrogen");
     addSystemLog("[AUTH] Signed out of Google account; reverted to default free workspace.");
   }, [addSystemLog]);
 
@@ -146,7 +205,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       );
       setWorkspaceInfo(updated);
       if (newTier === "free" && !userProfile?.is_admin && selectedEngine === "gemini-4-argon") {
-        setSelectedEngine("gemini-3.8-flash");
+        setSelectedEngine("gemini-4-hydrogen");
       } else if (newTier !== "free") {
         setSelectedEngine("gemini-4-argon");
       }
@@ -160,7 +219,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     (updatedWorkspace: WorkspaceInfo, orderId: string) => {
       setWorkspaceInfo(updatedWorkspace);
       if (updatedWorkspace.tier === "free" && !userProfile?.is_admin) {
-        setSelectedEngine("gemini-3.8-flash");
+        setSelectedEngine("gemini-4-hydrogen");
         addSystemLog(
           `[BILLING] Subscription canceled (${orderId}) — reverted to ${updatedWorkspace.plan_name}`
         );
@@ -184,6 +243,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     setMapImage(newMapImage);
     setParametricSvg(newParametricSvg || newMapImage);
     setLocations(newLocations);
+    recordAppUsage();
     addSystemLog(
       `[VLA] Synthesized room node '${newTopology.node_name}' with ${newLocations.length} grounded objects.`
     );
@@ -221,6 +281,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
 
   const handleExportArtifact = (fmt: "svg" | "dxf" | "ros2" | "json") => {
     if (!topology) return;
+    recordAppUsage();
     if (fmt === "json") {
       const json = JSON.stringify({ topology, locations }, null, 2);
       const blob = new Blob([json], { type: "application/json" });
@@ -275,6 +336,9 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     setRobotApiUrl,
     isSettingsOpen,
     setIsSettingsOpen,
+    appUsageCount,
+    canShowPaymentWindow,
+    recordAppUsage,
     systemLogs,
     isBusy,
     setIsBusy,

@@ -67,7 +67,7 @@ export default function NodeCaptureComponent({
     const hasAutoTriggered = useRef(false);
 
     const stepOneModelLabel =
-        selectedEngine === "gemini-3.8-flash" ? "3.8 Flash" : "v4 Argon Pro";
+        selectedEngine === "gemini-4-hydrogen" ? "3.8 Flash" : "v4 Argon Pro";
 
     const steps = [
         { id: 1, label: "Topology & Parametric SLAM Graph", model: stepOneModelLabel },

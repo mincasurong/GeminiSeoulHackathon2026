@@ -1,10 +1,10 @@
 # ─── Gemini Model Configuration (v4 Architecture) ─────────────────
 # Supports dual-engine routing:
 # - Gemini 4 Argon ("gemini-4-argon") for deep SLAM topology, reasoning & planning
-# - Gemini 3.8 Flash ("gemini-3.8-flash") for low-latency drafting, blueprint synthesis & grounding
+# - Gemini 4 Hydrogen ("gemini-4-hydrogen") for low-latency drafting, blueprint synthesis & grounding
 
 MODEL_PRO = "gemini-4-argon"
-MODEL_FLASH = "gemini-3.8-flash"
+MODEL_FLASH = "gemini-4-hydrogen"
 
 # Step 1: Topology Extraction (360° SLAM keypoints & relational property graph)
 MODEL_TOPOLOGY = MODEL_PRO
@@ -26,12 +26,12 @@ MODEL_PLANNER = MODEL_PRO
 
 
 def resolve_engine_model(engine: str | None, default_model: str) -> str:
-    """Resolve runtime engine selection ('gemini-4-argon', 'gemini-3.8-flash', or default 'gemini')."""
+    """Resolve runtime engine selection ('gemini-4-argon', 'gemini-4-hydrogen', or default 'gemini')."""
     if not engine or engine == "gemini":
         return default_model
     normalized = engine.strip().lower()
     if normalized in ("gemini-4-argon", "argon", "pro"):
         return MODEL_PRO
-    if normalized in ("gemini-3.8-flash", "flash"):
+    if normalized in ("gemini-4-hydrogen", "flash"):
         return MODEL_FLASH
     return default_model

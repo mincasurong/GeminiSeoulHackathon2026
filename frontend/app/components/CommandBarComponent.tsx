@@ -10,6 +10,7 @@ interface CommandBarProps {
     selectedEngine?: EngineType;
     workspaceId?: string;
     onAddSystemLog?: (msg: string) => void;
+    onQueryExecuted?: () => void;
 }
 
 const CHAT_PROMPTS = [
@@ -32,6 +33,7 @@ export default function CommandBarComponent({
     selectedEngine = "gemini-4-argon",
     workspaceId = "default",
     onAddSystemLog,
+    onQueryExecuted,
 }: CommandBarProps) {
     const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'model'; text: string; mode?: 'CHAT' | 'PLANNER' }[]>([]);
     const [chatInput, setChatInput] = useState("");
@@ -41,7 +43,7 @@ export default function CommandBarComponent({
     const terminalEndRef = useRef<HTMLDivElement>(null);
 
     const engineBadgeLabel =
-        selectedEngine === "gemini-3.8-flash" ? "3.8 Flash VLA" : "v4 Argon VLA";
+        selectedEngine === "gemini-4-hydrogen" ? "3.8 Flash VLA" : "v4 Argon VLA";
 
     useEffect(() => {
         if (terminalEndRef.current) {
@@ -64,6 +66,7 @@ export default function CommandBarComponent({
         const newHistory = [...chatHistory, { role: 'user' as const, text, mode: runMode }];
         setChatHistory(newHistory);
         setIsChatting(true);
+        onQueryExecuted?.();
 
         try {
             if (runMode === 'PLANNER') {

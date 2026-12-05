@@ -459,7 +459,7 @@ class UserProfileResponse(BaseModel):
 
 
 class AdminUserTierUpdatePayload(BaseModel):
-    admin_email: str
+    admin_email: Optional[str] = None
     target_email: str
     workspace_id: str
     tier: str

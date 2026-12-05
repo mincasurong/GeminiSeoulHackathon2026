@@ -62,6 +62,8 @@ export default function Home() {
     setRobotApiUrl,
     isSettingsOpen,
     setIsSettingsOpen,
+    canShowPaymentWindow,
+    recordAppUsage,
     systemLogs,
     setIsBusy,
     addSystemLog,
@@ -101,7 +103,7 @@ export default function Home() {
         onSelectNode={handleSelectFleetNode}
         theme={theme}
         onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={canShowPaymentWindow ? () => setIsSettingsOpen(true) : undefined}
       />
 
       {stage === "auth" && (
@@ -120,13 +122,16 @@ export default function Home() {
       {stage === "intro" && (
         <IntroScreen
           locale={locale}
-          onEnterMain={() => setStage("main")}
+          onEnterMain={() => {
+            recordAppUsage();
+            setStage("main");
+          }}
           onBack={() => setStage("auth")}
         />
       )}
 
       {stage === "main" && (
-        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col gap-5">
+        <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col gap-5">
           <div className="grid grid-cols-3 gap-2 p-1.5 bg-slate-900/90 rounded-2xl border-2 border-slate-800 max-w-xl mx-auto w-full">
             <button
               type="button"
@@ -193,7 +198,10 @@ export default function Home() {
                       <button
                         key={tab.key}
                         type="button"
-                        onClick={() => setViewMode(tab.key as any)}
+                        onClick={() => {
+                          setViewMode(tab.key as any);
+                          recordAppUsage();
+                        }}
                         className={`px-3 py-1 rounded-lg font-bold text-xs transition-all cursor-pointer ${
                           viewMode === tab.key
                             ? "bg-emerald-400 text-slate-950"
@@ -219,7 +227,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="relative w-full flex-1 bg-slate-950">
+              <div className="relative w-full min-h-[580px] sm:min-h-[640px] flex-1 bg-slate-950">
                 {topology && viewMode === "MAP" && mapImage && (
                   <InteriorMapComponent
                     mapImage={mapImage}
@@ -240,6 +248,7 @@ export default function Home() {
                   <GraphVisualizerComponent
                     workspaceId={workspaceId}
                     activeNodeName={topology.node_name}
+                    activeTopology={topology}
                     onNodeSelect={handleSelectFleetNode}
                   />
                 )}
@@ -286,6 +295,7 @@ export default function Home() {
                   selectedEngine={selectedEngine}
                   workspaceId={workspaceId}
                   onAddSystemLog={addSystemLog}
+                  onQueryExecuted={recordAppUsage}
                 />
               </div>
 
@@ -308,13 +318,15 @@ export default function Home() {
                       .{fmt} {t.downloadLabel}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => setIsSettingsOpen(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer"
-                  >
-                    {t.manageBillingBtn}
-                  </button>
+                  {canShowPaymentWindow && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSettingsOpen(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer"
+                    >
+                      {t.manageBillingBtn}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -337,7 +349,7 @@ export default function Home() {
       </footer>
 
       <RobotSettingsModal
-        isOpen={isSettingsOpen}
+        isOpen={isSettingsOpen && canShowPaymentWindow}
         onClose={() => setIsSettingsOpen(false)}
         apiUrl={robotApiUrl}
         onSave={setRobotApiUrl}

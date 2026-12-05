@@ -1,6 +1,46 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api";
+const STORAGE_SESSION_TOKEN_KEY = "spatial_os_session_token";
+const STORAGE_PROFILE_KEY = "spatial_os_user_profile";
 
-export type EngineType = "gemini-4-argon" | "gemini-3.8-flash" | "gemini";
+export function getSessionToken(): string | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const direct = localStorage.getItem(STORAGE_SESSION_TOKEN_KEY);
+        if (direct) return direct;
+        const rawProfile = localStorage.getItem(STORAGE_PROFILE_KEY);
+        if (rawProfile) {
+            const parsed = JSON.parse(rawProfile);
+            if (parsed?.session_token) return parsed.session_token;
+        }
+    } catch {
+        // ignore storage access errors
+    }
+    return null;
+}
+
+export function setSessionToken(token: string | null): void {
+    if (typeof window === "undefined") return;
+    try {
+        if (token) {
+            localStorage.setItem(STORAGE_SESSION_TOKEN_KEY, token);
+        } else {
+            localStorage.removeItem(STORAGE_SESSION_TOKEN_KEY);
+        }
+    } catch {
+        // ignore storage access errors
+    }
+}
+
+function buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
+    const headers: Record<string, string> = { ...extra };
+    const token = getSessionToken();
+    if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+    }
+    return headers;
+}
+
+export type EngineType = "gemini-4-argon" | "gemini-4-hydrogen" | "gemini";
 export type SubscriptionTier = "free" | "pro" | "enterprise";
 
 export interface SeamKeypoint {
@@ -139,6 +179,8 @@ export const api = {
     uploadNode: async (formData: FormData) => {
         const res = await fetch(`${API_BASE_URL}/upload-node`, {
             method: "POST",
+            headers: buildHeaders(),
+            credentials: "include",
             body: formData,
             signal: AbortSignal.timeout(600_000),
         });
@@ -151,6 +193,8 @@ export const api = {
     ) => {
         const res = await fetch(`${API_BASE_URL}/upload-node/stream`, {
             method: "POST",
+            headers: buildHeaders(),
+            credentials: "include",
             body: formData,
             signal: AbortSignal.timeout(600_000),
         });
@@ -197,7 +241,8 @@ export const api = {
     ) => {
         const res = await fetch(`${API_BASE_URL}/query-planner`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildHeaders({ "Content-Type": "application/json" }),
+            credentials: "include",
             body: JSON.stringify({
                 user_query: userQuery,
                 current_node: currentNode,
@@ -211,7 +256,11 @@ export const api = {
 
     getGraph: async (workspaceId: string = "default") => {
         const res = await fetch(
-            `${API_BASE_URL}/graph?workspace_id=${encodeURIComponent(workspaceId)}`
+            `${API_BASE_URL}/graph?workspace_id=${encodeURIComponent(workspaceId)}`,
+            {
+                headers: buildHeaders(),
+                credentials: "include",
+            }
         );
         return res.json();
     },
@@ -225,7 +274,8 @@ export const api = {
     ) => {
         const res = await fetch(`${API_BASE_URL}/chat`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildHeaders({ "Content-Type": "application/json" }),
+            credentials: "include",
             body: JSON.stringify({
                 query,
                 node_name: nodeName,
@@ -240,19 +290,30 @@ export const api = {
 
     getNodeImages: async (nodeName: string, workspaceId: string = "default") => {
         const res = await fetch(
-            `${API_BASE_URL}/node/${encodeURIComponent(nodeName)}/images?workspace_id=${encodeURIComponent(workspaceId)}`
+            `${API_BASE_URL}/node/${encodeURIComponent(nodeName)}/images?workspace_id=${encodeURIComponent(workspaceId)}`,
+            {
+                headers: buildHeaders(),
+                credentials: "include",
+            }
         );
         return res.json();
     },
 
     getEngines: async (): Promise<{ engines: EngineInfo[] }> => {
-        const res = await fetch(`${API_BASE_URL}/engines`);
+        const res = await fetch(`${API_BASE_URL}/engines`, {
+            headers: buildHeaders(),
+            credentials: "include",
+        });
         return res.json();
     },
 
     getWorkspace: async (workspaceId: string = "default"): Promise<WorkspaceInfo> => {
         const res = await fetch(
-            `${API_BASE_URL}/workspace?workspace_id=${encodeURIComponent(workspaceId)}`
+            `${API_BASE_URL}/workspace?workspace_id=${encodeURIComponent(workspaceId)}`,
+            {
+                headers: buildHeaders(),
+                credentials: "include",
+            }
         );
         return res.json();
     },
@@ -264,7 +325,8 @@ export const api = {
     ): Promise<WorkspaceInfo> => {
         const res = await fetch(`${API_BASE_URL}/workspace/tier`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildHeaders({ "Content-Type": "application/json" }),
+            credentials: "include",
             body: JSON.stringify({
                 workspace_id: workspaceId,
                 tier,
@@ -295,7 +357,8 @@ export const api = {
     }> => {
         const res = await fetch(`${API_BASE_URL}/billing/checkout`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildHeaders({ "Content-Type": "application/json" }),
+            credentials: "include",
             body: JSON.stringify(payload),
         });
         const data = await res.json();
@@ -309,7 +372,11 @@ export const api = {
         workspaceId: string = "default"
     ): Promise<{ workspace_id: string; payments: PaymentReceipt[]; count: number }> => {
         const res = await fetch(
-            `${API_BASE_URL}/billing/history?workspace_id=${encodeURIComponent(workspaceId)}`
+            `${API_BASE_URL}/billing/history?workspace_id=${encodeURIComponent(workspaceId)}`,
+            {
+                headers: buildHeaders(),
+                credentials: "include",
+            }
         );
         return res.json();
     },
@@ -327,7 +394,8 @@ export const api = {
     }> => {
         const res = await fetch(`${API_BASE_URL}/billing/cancel`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildHeaders({ "Content-Type": "application/json" }),
+            credentials: "include",
             body: JSON.stringify(payload),
         });
         const data = await res.json();
@@ -347,7 +415,11 @@ export const api = {
 
     getAdminOverview: async (adminEmail: string) => {
         const res = await fetch(
-            `${API_BASE_URL}/admin/overview?admin_email=${encodeURIComponent(adminEmail)}`
+            `${API_BASE_URL}/admin/overview?admin_email=${encodeURIComponent(adminEmail)}`,
+            {
+                headers: buildHeaders(),
+                credentials: "include",
+            }
         );
         if (!res.ok) {
             throw new Error(`HTTP ${res.status}`);
@@ -363,7 +435,8 @@ export const api = {
     ) => {
         const res = await fetch(`${API_BASE_URL}/admin/user-tier`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildHeaders({ "Content-Type": "application/json" }),
+            credentials: "include",
             body: JSON.stringify({
                 admin_email: adminEmail,
                 target_email: targetEmail,

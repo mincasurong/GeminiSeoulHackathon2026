@@ -1,12 +1,16 @@
 import os
 import json
 import time
+import hmac
+import hashlib
+import secrets
+import base64
 import urllib.parse
 import urllib.request
 import sqlite3
 import logging
 from datetime import datetime, timezone
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Union
 import networkx as nx
 
 from exporters import (
@@ -23,7 +27,10 @@ logger = logging.getLogger("spatial_os_backend.storage")
 __all__ = [
     "TIER_CONFIG",
     "ADMIN_EMAILS",
+    "SESSION_COOKIE_NAME",
     "is_admin_email",
+    "issue_session_token",
+    "verify_session_token",
     "WorkspaceStore",
     "compute_polygon_from_keypoints",
     "derive_default_locations",
@@ -35,6 +42,18 @@ __all__ = [
 
 DEFAULT_GOOGLE_CLIENT_ID = "551236665243-dpibfooc45gqd1u9b5d10gkc2m6bktj3.apps.googleusercontent.com"
 OWNER_ADMIN_EMAIL = (os.environ.get("ADMIN_EMAIL") or "produsoup@gmail.com").strip().lower()
+SESSION_COOKIE_NAME = "spatial_session"
+_FALLBACK_SESSION_SECRET = secrets.token_hex(32)
+
+
+def _get_session_secret() -> bytes:
+    secret_str = (
+        os.environ.get("SESSION_SECRET")
+        or os.environ.get("APP_SESSION_SECRET")
+        or _FALLBACK_SESSION_SECRET
+    )
+    return secret_str.encode("utf-8")
+
 
 extra_admins = {
     e.strip().lower()
@@ -69,10 +88,86 @@ def is_admin_email(email: Optional[str]) -> bool:
     return email.strip().lower() in ADMIN_EMAILS
 
 
+def issue_session_token(
+    user_or_email: Union[str, Dict[str, Any]],
+    is_admin: Optional[bool] = None,
+    workspace_id: Optional[str] = None,
+    ttl_seconds: int = 86400 * 7,
+) -> str:
+    if isinstance(user_or_email, dict):
+        raw_email = str(user_or_email.get("email") or "").strip().lower()
+        resolved_admin = (
+            bool(user_or_email.get("is_admin"))
+            if is_admin is None and "is_admin" in user_or_email
+            else (is_admin if is_admin is not None else is_admin_email(raw_email))
+        )
+        resolved_ws = workspace_id or str(user_or_email.get("workspace_id") or "")
+    else:
+        raw_email = str(user_or_email or "").strip().lower()
+        resolved_admin = is_admin if is_admin is not None else is_admin_email(raw_email)
+        resolved_ws = workspace_id or ""
+
+    if not resolved_ws:
+        resolved_ws = "".join(c if c.isalnum() else "_" for c in raw_email)[:48] or "default"
+
+    now = int(time.time())
+    payload = {
+        "sub": raw_email,
+        "email": raw_email,
+        "is_admin": bool(resolved_admin) and is_admin_email(raw_email),
+        "workspace_id": resolved_ws,
+        "iat": now,
+        "exp": now + int(ttl_seconds),
+    }
+    payload_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
+    sig = hmac.new(_get_session_secret(), payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{payload_b64}.{sig}"
+
+
+def verify_session_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not token or not isinstance(token, str) or "." not in token:
+        return None
+    try:
+        payload_b64, sig = token.rsplit(".", 1)
+        expected_sig = hmac.new(
+            _get_session_secret(), payload_b64.encode("ascii"), hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        padding = "=" * (-len(payload_b64) % 4)
+        raw_json = base64.urlsafe_b64decode(payload_b64 + padding).decode("utf-8")
+        data = json.loads(raw_json)
+        if not isinstance(data, dict):
+            return None
+        exp = int(data.get("exp", 0))
+        if exp and time.time() > exp:
+            return None
+        email = str(data.get("email") or data.get("sub") or "").strip().lower()
+        if not email:
+            return None
+        data["email"] = email
+        data["is_admin"] = bool(data.get("is_admin")) and is_admin_email(email)
+        return data
+    except Exception:
+        return None
+
+
+_cached_gcp_token: Optional[str] = None
+_gcp_token_expires_at: float = 0.0
+_metadata_unavailable_until: float = 0.0
+
+
 def _get_gcp_access_token() -> Optional[str]:
+    global _cached_gcp_token, _gcp_token_expires_at, _metadata_unavailable_until
     env_token = os.environ.get("GCP_ACCESS_TOKEN")
     if env_token:
         return env_token
+    now = time.time()
+    if _cached_gcp_token and now < _gcp_token_expires_at:
+        return _cached_gcp_token
+    if now < _metadata_unavailable_until:
+        return None
     req = urllib.request.Request(
         "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
         headers={"Metadata-Flavor": "Google"},
@@ -81,8 +176,14 @@ def _get_gcp_access_token() -> Optional[str]:
         with urllib.request.urlopen(req, timeout=1.5) as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf-8"))
-                return data.get("access_token")
+                token = data.get("access_token")
+                expires_in = float(data.get("expires_in", 3600))
+                if token:
+                    _cached_gcp_token = token
+                    _gcp_token_expires_at = now + max(60.0, expires_in - 60.0)
+                return token
     except Exception:
+        _metadata_unavailable_until = now + 300.0
         return None
     return None
 
@@ -208,7 +309,7 @@ TIER_CONFIG: Dict[str, Dict[str, Any]] = {
     "free": {
         "plan_name": "Starter B2C (Free)",
         "scans_limit": 10,
-        "allowed_engines": ["gemini-3.8-flash"],
+        "allowed_engines": ["gemini-4-hydrogen"],
         "features": [
             "3.8 Flash Low-Latency VLA",
             "Photorealistic 2D Blueprint & CAD Mode",
@@ -219,7 +320,7 @@ TIER_CONFIG: Dict[str, Dict[str, Any]] = {
     "pro": {
         "plan_name": "Pro Space Architect (B2C / AEC)",
         "scans_limit": 50,
-        "allowed_engines": ["gemini-3.8-flash", "gemini-4-argon"],
+        "allowed_engines": ["gemini-4-hydrogen", "gemini-4-argon"],
         "features": [
             "v4 Argon Deep SLAM & Loop Closure",
             "Parametric CAD SVG & AutoCAD DXF Export",
@@ -230,7 +331,7 @@ TIER_CONFIG: Dict[str, Dict[str, Any]] = {
     "enterprise": {
         "plan_name": "Enterprise Robotics & Fleet API (B2B)",
         "scans_limit": 9999,
-        "allowed_engines": ["gemini-3.8-flash", "gemini-4-argon"],
+        "allowed_engines": ["gemini-4-hydrogen", "gemini-4-argon"],
         "features": [
             "v4 Argon SLAM & Trajectory Planner",
             "ROS2 Nav2 FollowWaypoints Mission Dispatch",
@@ -260,7 +361,10 @@ class WorkspaceStore:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=5.0)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        return conn
 
     def _init_db(self) -> None:
         try:

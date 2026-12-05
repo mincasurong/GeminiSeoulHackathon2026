@@ -33,7 +33,7 @@ interface SaasHeaderBarProps {
   onSelectNode: (nodeId: string, nodeObj: GraphNodeSummary) => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
 }
 
 export default function SaasHeaderBar({
@@ -161,7 +161,7 @@ export default function SaasHeaderBar({
                 onClick={() => {
                   if (isPaidOrAdmin) {
                     onSelectEngine("gemini-4-argon");
-                  } else {
+                  } else if (onOpenSettings) {
                     onOpenSettings();
                   }
                 }}
@@ -175,9 +175,9 @@ export default function SaasHeaderBar({
               </button>
               <button
                 type="button"
-                onClick={() => onSelectEngine("gemini-3.8-flash")}
+                onClick={() => onSelectEngine("gemini-4-hydrogen")}
                 className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
-                  selectedEngine === "gemini-3.8-flash"
+                  selectedEngine === "gemini-4-hydrogen"
                     ? "bg-sky-400 text-slate-950"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
@@ -187,14 +187,21 @@ export default function SaasHeaderBar({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
-          >
-            <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-            <span>{currentTier === "free" ? t.headerFreeMode : currentTier.toUpperCase()}</span>
-          </button>
+          {onOpenSettings ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span>{currentTier === "free" ? t.headerFreeMode : currentTier.toUpperCase()}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/70 border border-slate-800 text-xs font-bold text-slate-300">
+              <Crown className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+              <span>{currentTier === "free" ? t.headerFreeMode : currentTier.toUpperCase()}</span>
+            </div>
+          )}
 
           {userProfile?.is_admin && (
             <button

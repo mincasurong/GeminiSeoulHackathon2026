@@ -10,6 +10,7 @@ __pycache__/
 *.pyo
 backend/venv/
 backend/.spatial_os.db
+backend/.spatial_os.db-*
 
 # Node
 node_modules/

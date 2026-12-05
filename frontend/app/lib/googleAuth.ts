@@ -30,9 +30,85 @@ export interface UserProfile {
   is_admin?: boolean;
   login_count?: number;
   firestore_synced?: boolean;
+  session_token?: string;
 }
 
 const STORAGE_PROFILE_KEY = "spatial_os_user_profile";
+const STORAGE_SESSION_TOKEN_KEY = "spatial_os_session_token";
+const STORAGE_USAGE_COUNT_KEY = "spatial_os_app_usage_count_v1";
+const STORAGE_PAYMENT_PROMPT_SHOWN_KEY = "spatial_os_payment_prompt_shown_v1";
+
+export const PAYMENT_PROMPT_USAGE_THRESHOLD = 10;
+
+export function getSavedSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const token = localStorage.getItem(STORAGE_SESSION_TOKEN_KEY);
+    if (token) return token;
+    const raw = localStorage.getItem(STORAGE_PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as UserProfile;
+      return parsed?.session_token || null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSavedSessionToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      localStorage.setItem(STORAGE_SESSION_TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(STORAGE_SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getAppUsageCount(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = localStorage.getItem(STORAGE_USAGE_COUNT_KEY);
+    const parsed = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementAppUsageCount(): number {
+  const next = getAppUsageCount() + 1;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(STORAGE_USAGE_COUNT_KEY, String(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
+
+export function hasAutoShownPaymentModal(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(STORAGE_PAYMENT_PROMPT_SHOWN_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function markAutoShownPaymentModal(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_PAYMENT_PROMPT_SHOWN_KEY, "true");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getSavedUserProfile(): UserProfile | null {
   if (typeof window === "undefined") return null;
@@ -48,6 +124,7 @@ export function getSavedUserProfile(): UserProfile | null {
 export function clearSavedUserProfile(): void {
   if (typeof window === "undefined") return;
   localStorage.removeItem(STORAGE_PROFILE_KEY);
+  localStorage.removeItem(STORAGE_SESSION_TOKEN_KEY);
   try {
     const auth = getFirebaseAuth();
     signOut(auth).catch(() => {});
@@ -66,15 +143,24 @@ export async function verifyGoogleProfileWithBackend(payload: {
   const res = await fetch(`${API_BASE_URL}/auth/google/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: JSON.stringify(payload),
   });
   const data = await res.json();
   if (!res.ok || !data.profile) {
     throw new Error(data.detail || "Google OAuth verification failed.");
   }
-  const profile = data.profile as UserProfile;
+  const sessionToken: string | undefined =
+    data.session_token || data.profile?.session_token;
+  const profile: UserProfile = {
+    ...(data.profile as UserProfile),
+    ...(sessionToken ? { session_token: sessionToken } : {}),
+  };
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
+    if (sessionToken) {
+      setSavedSessionToken(sessionToken);
+    }
   }
   return profile;
 }
