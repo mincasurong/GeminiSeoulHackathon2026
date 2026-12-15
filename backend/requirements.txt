@@ -5,3 +5,5 @@ google-genai
 pydantic
 networkx
 python-dotenv
+numpy>=1.26.0
+Pillow>=10.3.0

@@ -4,6 +4,34 @@ import { useState, useEffect, useCallback } from "react";
 import { X, ShieldAlert, Users, Database, Building2, RefreshCw } from "lucide-react";
 import { api, SubscriptionTier } from "../lib/api";
 
+export interface AdminUserRecord {
+  email: string;
+  name: string;
+  role?: string;
+  is_admin?: boolean;
+  login_count?: number;
+  scans_used?: number;
+  scans_limit?: number;
+  tier: SubscriptionTier;
+  workspace_id?: string;
+}
+
+export interface AdminNodeSummary {
+  node_name: string;
+  workspace_id?: string;
+}
+
+export interface AdminOverviewData {
+  database?: {
+    collection?: string;
+    region?: string;
+  };
+  total_users?: number;
+  total_nodes?: number;
+  users: AdminUserRecord[];
+  nodes?: AdminNodeSummary[];
+}
+
 interface AdminConsoleModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -17,7 +45,7 @@ export default function AdminConsoleModal({
   adminEmail,
   onWorkspaceUpdated,
 }: AdminConsoleModalProps) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<AdminOverviewData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,10 +54,12 @@ export default function AdminConsoleModal({
     setIsLoading(true);
     setError(null);
     try {
-      const res = await api.getAdminOverview(adminEmail);
+      const res = (await api.getAdminOverview(adminEmail)) as AdminOverviewData;
       setData(res);
-    } catch (err: any) {
-      setError(err?.message || "Could not load Administration Console.");
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Could not load Administration Console."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -49,18 +79,19 @@ export default function AdminConsoleModal({
     newTier: SubscriptionTier
   ) => {
     try {
-      const updated = await api.adminUpdateUserTier(
+      const updated = (await api.adminUpdateUserTier(
         adminEmail,
         targetEmail,
         workspaceId,
         newTier
-      );
+      )) as { users?: AdminUserRecord[] };
       if (updated?.users) {
-        setData((prev: any) => ({ ...prev, users: updated.users }));
+        const nextUsers = updated.users;
+        setData((prev) => (prev ? { ...prev, users: nextUsers } : prev));
       }
       onWorkspaceUpdated?.();
-    } catch (err: any) {
-      setError(err?.message || "Failed to update user tier.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update user tier.");
     }
   };
 
@@ -182,7 +213,7 @@ export default function AdminConsoleModal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {(data?.users || []).map((u: any) => (
+                  {(data?.users || []).map((u: AdminUserRecord) => (
                     <tr key={u.email} className="hover:bg-slate-900/40">
                       <td className="py-2.5 px-4 text-slate-200 font-semibold">
                         {u.email}

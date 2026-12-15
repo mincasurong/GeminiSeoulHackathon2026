@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Crown, ArrowRight, Sparkles, Globe } from "lucide-react";
 import { Locale, LOCALE_OPTIONS, TRANSLATIONS } from "../lib/i18n";
@@ -25,28 +25,32 @@ interface Particle {
 
 const COLORS = ["#10B981", "#F59E0B", "#34D399", "#38BDF8", "#059669", "#FDE047"];
 
+function pseudoRandom(seed: number): number {
+  const next = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return next / 4294967296;
+}
+
 export default function OpeningScreen({
   locale,
   onChangeLocale,
   onNext,
 }: OpeningScreenProps) {
-  const [particles, setParticles] = useState<Particle[]>([]);
   const t = TRANSLATIONS[locale];
 
-  useEffect(() => {
+  const particles = useMemo<Particle[]>(() => {
     const generated: Particle[] = [];
     for (let b = 0; b < 5; b++) {
-      const cx = 15 + Math.random() * 70;
-      const cy = 15 + Math.random() * 50;
+      const cx = Number((15 + pseudoRandom(b * 31 + 7) * 70).toFixed(3));
+      const cy = Number((15 + pseudoRandom(b * 59 + 13) * 50).toFixed(3));
       for (let i = 0; i < 10; i++) {
         const angle = (i * 36 * Math.PI) / 180;
-        const dist = 35 + Math.random() * 50;
+        const dist = 35 + pseudoRandom(b * 101 + i * 17 + 3) * 50;
         generated.push({
           id: b * 100 + i,
           x: cx,
           y: cy,
-          targetX: cx + Math.cos(angle) * (dist / 10),
-          targetY: cy + Math.sin(angle) * (dist / 10),
+          targetX: Number((cx + Math.cos(angle) * (dist / 10)).toFixed(3)),
+          targetY: Number((cy + Math.sin(angle) * (dist / 10)).toFixed(3)),
           color: COLORS[(b + i) % COLORS.length],
           size: 4 + (i % 4) * 1.5,
           duration: 1.4 + (i % 3) * 0.4,
@@ -54,7 +58,7 @@ export default function OpeningScreen({
         });
       }
     }
-    setParticles(generated);
+    return generated;
   }, []);
 
   return (

@@ -7,6 +7,8 @@ import {
   EngineType,
   SubscriptionTier,
   WorkspaceInfo,
+  ExportFormat,
+  GraphNodeSummary,
   api,
 } from "./api";
 import {
@@ -21,12 +23,105 @@ import {
   markAutoShownPaymentModal,
 } from "./googleAuth";
 
-export interface GraphNodeSummary {
-  id: string;
-  vla?: SpatialNode;
-  map_image?: string;
-  parametric_svg?: string;
-  locations?: ObjectLocation[];
+export type ViewMode = "MAP" | "TWIN" | "GRAPH" | "FLEET";
+export type { GraphNodeSummary };
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg) return msg;
+  }
+  return fallback;
+}
+
+interface WorkspaceSnapshot {
+  workspace: WorkspaceInfo | null;
+  nodes: GraphNodeSummary[];
+  latestNode: GraphNodeSummary | null;
+  sourceImages: string[];
+  offlineFallback: {
+    topology: SpatialNode;
+    locations: ObjectLocation[];
+  } | null;
+}
+
+async function fetchWorkspaceSnapshot(targetWorkspaceId: string): Promise<WorkspaceSnapshot> {
+  try {
+    const [ws, graph] = await Promise.all([
+      api.getWorkspace(targetWorkspaceId),
+      api.getGraph(targetWorkspaceId),
+    ]);
+    const nodes = graph?.nodes ?? [];
+    const latestNode = nodes.length > 0 ? nodes[nodes.length - 1] : null;
+
+    let hydratedImages: string[] = [];
+    if (latestNode) {
+      try {
+        const imgRes = await api.getNodeImages(latestNode.id, targetWorkspaceId);
+        if (Array.isArray(imgRes?.images)) {
+          hydratedImages = imgRes.images;
+        }
+      } catch {
+        hydratedImages = [];
+      }
+    }
+
+    return {
+      workspace: ws && ws.workspace_id ? ws : null,
+      nodes,
+      latestNode,
+      sourceImages: hydratedImages,
+      offlineFallback: null,
+    };
+  } catch {
+    try {
+      const res = await fetch("/topology.json");
+      if (res.ok) {
+        const sample: SpatialNode = await res.json();
+        const fallbackLocs: ObjectLocation[] = [
+          ...(sample.static_anchors || [])
+            .filter((a) => Array.isArray(a.bbox) && a.bbox.length === 4)
+            .map((a) => ({
+              object_id: a.anchor_id,
+              ymin: a.bbox![0],
+              xmin: a.bbox![1],
+              ymax: a.bbox![2],
+              xmax: a.bbox![3],
+            })),
+          ...(sample.dynamic_objects || [])
+            .filter((d) => Array.isArray(d.bbox) && d.bbox.length === 4)
+            .map((d) => ({
+              object_id: d.object_id,
+              ymin: d.bbox![0],
+              xmin: d.bbox![1],
+              ymax: d.bbox![2],
+              xmax: d.bbox![3],
+            })),
+        ];
+        return {
+          workspace: null,
+          nodes: [],
+          latestNode: null,
+          sourceImages: [],
+          offlineFallback: {
+            topology: sample,
+            locations: fallbackLocs,
+          },
+        };
+      }
+    } catch (offlineErr) {
+      void offlineErr;
+    }
+
+    return {
+      workspace: null,
+      nodes: [],
+      latestNode: null,
+      sourceImages: [],
+      offlineFallback: null,
+    };
+  }
 }
 
 export function useSpatialWorkspace(initialWorkspaceId = "default") {
@@ -37,7 +132,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
   const [sourceImages, setSourceImages] = useState<string[]>([]);
   const [availableNodes, setAvailableNodes] = useState<GraphNodeSummary[]>([]);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"MAP" | "GRAPH" | "FLEET" | "TWIN">("MAP");
+  const [viewMode, setViewMode] = useState<ViewMode>("MAP");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [fontSize, setFontSize] = useState<"S" | "M" | "L">("M");
   const [selectedEngine, setSelectedEngine] = useState<EngineType>("gemini-4-hydrogen");
@@ -56,13 +151,28 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     setSystemLogs((prev) => [...prev, msg]);
   }, []);
 
-  useEffect(() => {
-    setAppUsageCount(getAppUsageCount());
-    const saved = getSavedUserProfile();
-    if (saved) {
-      setUserProfile(saved);
-      if (saved.workspace_id) {
-        setWorkspaceId(saved.workspace_id);
+  const applySnapshot = useCallback((snapshot: WorkspaceSnapshot) => {
+    if (snapshot.workspace) {
+      setWorkspaceInfo(snapshot.workspace);
+    }
+    if (snapshot.nodes.length > 0 && snapshot.latestNode) {
+      setAvailableNodes(snapshot.nodes);
+      const latest = snapshot.latestNode;
+      setTopology((prev) => prev || latest.vla || null);
+      setMapImage((prev) => prev || latest.map_image || "/default_blueprint.png");
+      setParametricSvg((prev) => prev || latest.parametric_svg || null);
+      setLocations((prev) => (prev.length > 0 ? prev : latest.locations || []));
+      if (snapshot.sourceImages.length > 0) {
+        setSourceImages((prev) => (prev.length > 0 ? prev : snapshot.sourceImages));
+      }
+      return;
+    }
+    if (snapshot.offlineFallback) {
+      const { topology: sample, locations: fallbackLocs } = snapshot.offlineFallback;
+      setTopology((prev) => prev || sample);
+      setMapImage((prev) => prev || "/default_blueprint.png");
+      if (fallbackLocs.length > 0) {
+        setLocations((prev) => (prev.length > 0 ? prev : fallbackLocs));
       }
     }
   }, []);
@@ -93,66 +203,47 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
   }, [userProfile, workspaceInfo, addSystemLog]);
 
   useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled || typeof window === "undefined") return;
+      setAppUsageCount(getAppUsageCount());
+      const saved = getSavedUserProfile();
+      if (saved) {
+        setUserProfile(saved);
+        if (saved.workspace_id) {
+          setWorkspaceId(saved.workspace_id);
+        }
+        if (saved.is_admin) {
+          setSelectedEngine("gemini-4-argon");
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
   const refreshWorkspaceAndGraph = useCallback(async () => {
-    try {
-      const [ws, graph] = await Promise.all([
-        api.getWorkspace(workspaceId),
-        api.getGraph(workspaceId),
-      ]);
-      if (ws && ws.workspace_id) {
-        setWorkspaceInfo(ws);
-      }
-      if (graph?.nodes && graph.nodes.length > 0) {
-        setAvailableNodes(graph.nodes);
-        const latest = graph.nodes[graph.nodes.length - 1];
-        setTopology((prev) => prev || latest.vla || null);
-        setMapImage((prev) => prev || latest.map_image || "/default_blueprint.png");
-        setParametricSvg((prev) => prev || latest.parametric_svg || null);
-        setLocations((prev) => (prev.length > 0 ? prev : latest.locations || []));
-      }
-    } catch {
-      try {
-        const res = await fetch("/topology.json");
-        if (res.ok) {
-          const sample: SpatialNode = await res.json();
-          setTopology((prev) => prev || sample);
-          setMapImage((prev) => prev || "/default_blueprint.png");
-          const fallbackLocs: ObjectLocation[] = [
-            ...(sample.static_anchors || [])
-              .filter((a) => Array.isArray(a.bbox) && a.bbox.length === 4)
-              .map((a) => ({
-                object_id: a.anchor_id,
-                ymin: a.bbox![0],
-                xmin: a.bbox![1],
-                ymax: a.bbox![2],
-                xmax: a.bbox![3],
-              })),
-            ...(sample.dynamic_objects || [])
-              .filter((d) => Array.isArray(d.bbox) && d.bbox.length === 4)
-              .map((d) => ({
-                object_id: d.object_id,
-                ymin: d.bbox![0],
-                xmin: d.bbox![1],
-                ymax: d.bbox![2],
-                xmax: d.bbox![3],
-              })),
-          ];
-          if (fallbackLocs.length > 0) {
-            setLocations((prev) => (prev.length > 0 ? prev : fallbackLocs));
-          }
-        }
-      } catch (offlineErr) {
-        void offlineErr;
-      }
-    }
-  }, [workspaceId]);
+    const snapshot = await fetchWorkspaceSnapshot(workspaceId);
+    applySnapshot(snapshot);
+  }, [workspaceId, applySnapshot]);
 
   useEffect(() => {
-    refreshWorkspaceAndGraph();
-  }, [refreshWorkspaceAndGraph]);
+    let cancelled = false;
+    const hydrate = async () => {
+      const snapshot = await fetchWorkspaceSnapshot(workspaceId);
+      if (cancelled) return;
+      applySnapshot(snapshot);
+    };
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, applySnapshot]);
 
   const handleGoogleAuthSuccess = useCallback(
     (profile: UserProfile) => {
@@ -210,8 +301,10 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
         setSelectedEngine("gemini-4-argon");
       }
       addSystemLog(`[SAAS] Switched workspace '${workspaceId}' to ${updated.plan_name}`);
-    } catch (err: any) {
-      addSystemLog(`[BILLING] ${err?.message || "Subscription checkout required to upgrade plan."}`);
+    } catch (err: unknown) {
+      addSystemLog(
+        `[BILLING] ${getErrorMessage(err, "Subscription checkout required to upgrade plan.")}`
+      );
     }
   };
 
@@ -256,12 +349,15 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       setSourceImages(imgData.images || []);
       if (wsData?.workspace_id) setWorkspaceInfo(wsData);
       if (graphData?.nodes) setAvailableNodes(graphData.nodes);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Failed to fetch post-analysis metadata:", err);
     }
   };
 
-  const handleSelectFleetNode = async (nodeId: string, nodeDataObj: any) => {
+  const handleSelectFleetNode = async (
+    nodeId: string,
+    nodeDataObj: Partial<GraphNodeSummary>
+  ) => {
     const vla = nodeDataObj?.vla;
     if (vla) {
       setTopology(vla);
@@ -279,10 +375,10 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     }
   };
 
-  const handleExportArtifact = (fmt: "svg" | "dxf" | "ros2" | "json") => {
+  const handleExport = (format: ExportFormat) => {
     if (!topology) return;
     recordAppUsage();
-    if (fmt === "json") {
+    if (format === "json") {
       const json = JSON.stringify({ topology, locations }, null, 2);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -299,8 +395,10 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return;
     }
-    const url = api.getExportUrl(topology.node_name, fmt, workspaceId);
-    addSystemLog(`[EXPORT] Downloading ${fmt.toUpperCase()} artifact for '${topology.node_name}'`);
+    const url = api.getExportUrl(topology.node_name, format, workspaceId);
+    addSystemLog(
+      `[EXPORT] Downloading ${format.toUpperCase()} artifact for '${topology.node_name}'`
+    );
     window.open(url, "_blank");
   };
 
@@ -347,6 +445,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     handleBillingSuccess,
     handleAnalysisComplete,
     handleSelectFleetNode,
-    handleExportArtifact,
+    handleExport,
+    handleExportArtifact: handleExport,
   };
 }

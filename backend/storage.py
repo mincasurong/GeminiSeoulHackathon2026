@@ -1,4 +1,5 @@
 import os
+import io
 import json
 import time
 import hmac
@@ -13,6 +14,12 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional, Union
 import networkx as nx
 
+try:
+    from PIL import Image, ImageOps
+except ImportError:  # pragma: no cover
+    Image = None
+    ImageOps = None
+
 from exporters import (
     compute_polygon_from_keypoints,
     derive_default_locations,
@@ -23,6 +30,58 @@ from exporters import (
 )
 
 logger = logging.getLogger("spatial_os_backend.storage")
+
+
+def _compress_sector_images_for_db(
+    images: List[Dict[str, str]],
+    max_w: int = 640,
+    max_h: int = 480,
+    quality: int = 78,
+) -> List[Dict[str, str]]:
+    if not images:
+        return []
+    compressed: List[Dict[str, str]] = []
+    resampling = (
+        Image.Resampling.LANCZOS
+        if Image is not None and hasattr(Image, "Resampling")
+        else (getattr(Image, "LANCZOS", 1) if Image is not None else 1)
+    )
+
+    for img in images:
+        if not isinstance(img, dict):
+            continue
+        raw_data = img.get("data")
+        mime_type = str(img.get("mime_type") or "image/jpeg")
+        if not isinstance(raw_data, str) or not raw_data:
+            continue
+
+        b64_payload = raw_data
+        if raw_data.startswith("data:") and "," in raw_data:
+            header, b64_payload = raw_data.split(",", 1)
+            if ":" in header:
+                mime_type = header.split(":", 1)[1].split(";", 1)[0] or mime_type
+
+        if Image is None or ImageOps is None:
+            compressed.append({"mime_type": mime_type, "data": b64_payload})
+            continue
+
+        try:
+            raw_bytes = base64.b64decode(b64_payload)
+            with Image.open(io.BytesIO(raw_bytes)) as pil_img:
+                transposed = ImageOps.exif_transpose(pil_img)
+                if transposed.mode not in ("RGB", "L"):
+                    transposed = transposed.convert("RGB")
+                elif transposed.mode == "L":
+                    transposed = transposed.convert("RGB")
+                transposed.thumbnail((max_w, max_h), resampling)
+                out_buf = io.BytesIO()
+                transposed.save(out_buf, format="JPEG", quality=quality, optimize=True)
+                out_b64 = base64.b64encode(out_buf.getvalue()).decode("ascii")
+                compressed.append({"mime_type": "image/jpeg", "data": out_b64})
+        except Exception:
+            compressed.append({"mime_type": mime_type, "data": b64_payload})
+
+    return compressed
 
 __all__ = [
     "TIER_CONFIG",
@@ -384,7 +443,25 @@ class WorkspaceStore:
                     "locations_json TEXT NOT NULL, "
                     "map_image TEXT NOT NULL, "
                     "parametric_svg TEXT NOT NULL, "
+                    "images_json TEXT NOT NULL DEFAULT '[]', "
                     "created_at REAL NOT NULL, "
+                    "PRIMARY KEY (workspace_id, node_name))"
+                )
+                node_cols = {
+                    row[1] for row in conn.execute("PRAGMA table_info(nodes)").fetchall()
+                }
+                if "images_json" not in node_cols:
+                    conn.execute(
+                        "ALTER TABLE nodes ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'"
+                    )
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS node_reconstructions ("
+                    "workspace_id TEXT NOT NULL, "
+                    "node_name TEXT NOT NULL, "
+                    "payload_json TEXT NOT NULL, "
+                    "splat_blob BLOB NOT NULL, "
+                    "ply_blob BLOB NOT NULL, "
+                    "updated_at REAL NOT NULL, "
                     "PRIMARY KEY (workspace_id, node_name))"
                 )
                 conn.execute(
@@ -580,18 +657,25 @@ class WorkspaceStore:
         try:
             with self._connect() as conn:
                 rows = conn.execute(
-                    "SELECT node_name, topology_json, locations_json, map_image, parametric_svg "
+                    "SELECT node_name, topology_json, locations_json, map_image, parametric_svg, images_json "
                     "FROM nodes WHERE workspace_id = ? ORDER BY created_at ASC",
                     (ws_id,),
                 ).fetchall()
-                for node_name, topo_str, loc_str, map_img, param_svg in rows:
+                for node_name, topo_str, loc_str, map_img, param_svg, images_str in rows:
                     topo = json.loads(topo_str)
                     locs = json.loads(loc_str)
+                    try:
+                        imgs = json.loads(images_str) if images_str else []
+                        if not isinstance(imgs, list):
+                            imgs = []
+                    except Exception:
+                        imgs = []
                     self.graphs[ws_id].add_node(node_name, captured=True)
                     self.node_data[ws_id][node_name] = topo
                     self.node_locations[ws_id][node_name] = locs
                     self.node_map_images[ws_id][node_name] = map_img
                     self.node_parametric_svgs[ws_id][node_name] = param_svg
+                    self.node_images[ws_id][node_name] = imgs
 
                 edge_rows = conn.execute(
                     "SELECT source, target FROM edges WHERE workspace_id = ?",
@@ -791,6 +875,10 @@ class WorkspaceStore:
         self.node_parametric_svgs[ws_id][node_name] = parametric_svg
         if images is not None:
             self.node_images[ws_id][node_name] = images
+            compressed_images = _compress_sector_images_for_db(images)
+        else:
+            existing_imgs = self.node_images[ws_id].get(node_name, [])
+            compressed_images = _compress_sector_images_for_db(existing_imgs) if existing_imgs else []
 
         nodes = list(g.nodes())
         prev_node: Optional[str] = None
@@ -805,8 +893,8 @@ class WorkspaceStore:
             with self._connect() as conn:
                 conn.execute(
                     "INSERT OR REPLACE INTO nodes "
-                    "(workspace_id, node_name, topology_json, locations_json, map_image, parametric_svg, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "(workspace_id, node_name, topology_json, locations_json, map_image, parametric_svg, images_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         ws_id,
                         node_name,
@@ -814,8 +902,13 @@ class WorkspaceStore:
                         json.dumps(locations),
                         map_image,
                         parametric_svg,
+                        json.dumps(compressed_images),
                         time.time(),
                     ),
+                )
+                conn.execute(
+                    "DELETE FROM node_reconstructions WHERE workspace_id = ? AND node_name = ?",
+                    (ws_id, node_name),
                 )
                 if prev_node:
                     conn.execute(
@@ -830,3 +923,73 @@ class WorkspaceStore:
                 conn.commit()
         except Exception as e:
             logger.warning(f"Failed to persist node '{node_name}' to SQLite: {e}")
+
+    def save_reconstruction(
+        self,
+        workspace_id: str,
+        node_name: str,
+        payload_dict: Dict[str, Any],
+        splat_blob: bytes,
+        ply_blob: bytes,
+    ) -> None:
+        ws_id = (workspace_id or "default").strip() or "default"
+        self.ensure_workspace(ws_id)
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO node_reconstructions "
+                    "(workspace_id, node_name, payload_json, splat_blob, ply_blob, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        ws_id,
+                        node_name,
+                        json.dumps(payload_dict),
+                        bytes(splat_blob),
+                        bytes(ply_blob),
+                        time.time(),
+                    ),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.warning(f"Failed to save reconstruction for '{node_name}' in '{ws_id}': {e}")
+
+    def get_reconstruction(
+        self,
+        workspace_id: str,
+        node_name: str,
+    ) -> Optional[Dict[str, Any]]:
+        ws_id = (workspace_id or "default").strip() or "default"
+        try:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT payload_json, splat_blob, ply_blob, updated_at "
+                    "FROM node_reconstructions WHERE workspace_id = ? AND node_name = ?",
+                    (ws_id, node_name),
+                ).fetchone()
+                if not row:
+                    return None
+                return {
+                    "payload": json.loads(row[0]),
+                    "splat_blob": bytes(row[1]),
+                    "ply_blob": bytes(row[2]),
+                    "updated_at": float(row[3]),
+                }
+        except Exception as e:
+            logger.warning(f"Failed to load reconstruction for '{node_name}' in '{ws_id}': {e}")
+            return None
+
+    def invalidate_reconstruction(
+        self,
+        workspace_id: str,
+        node_name: str,
+    ) -> None:
+        ws_id = (workspace_id or "default").strip() or "default"
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    "DELETE FROM node_reconstructions WHERE workspace_id = ? AND node_name = ?",
+                    (ws_id, node_name),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.warning(f"Failed to invalidate reconstruction for '{node_name}' in '{ws_id}': {e}")

@@ -179,8 +179,10 @@ export default function RobotSettingsModal({
       onBillingSuccess?.(res.workspace, res.receipt.order_id);
       await loadHistory();
       setActiveTab("PLANS");
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Payment authorization failed.");
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Payment authorization failed."
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -200,8 +202,10 @@ export default function RobotSettingsModal({
       setStatusMessage(res.message);
       onBillingSuccess?.(res.workspace, res.canceled_order_id || "canceled");
       await loadHistory();
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Failed to cancel subscription.");
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to cancel subscription."
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -484,15 +488,17 @@ export default function RobotSettingsModal({
                     2. 결제 수단 선택 (Payment Gateway)
                   </div>
                   <div className="grid grid-cols-3 gap-2.5">
-                    {[
-                      { id: "card", label: "Toss · 신용/체크카드" },
-                      { id: "kakaopay", label: "KakaoPay 정기결제" },
-                      { id: "stripe", label: "Stripe Global (USD)" },
-                    ].map((pm) => (
+                    {(
+                      [
+                        { id: "card", label: "Toss · 신용/체크카드" },
+                        { id: "kakaopay", label: "KakaoPay 정기결제" },
+                        { id: "stripe", label: "Stripe Global (USD)" },
+                      ] as const
+                    ).map((pm) => (
                       <button
                         key={pm.id}
                         type="button"
-                        onClick={() => setPaymentMethod(pm.id as any)}
+                        onClick={() => setPaymentMethod(pm.id)}
                         className={`py-2.5 px-3 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
                           paymentMethod === pm.id
                             ? "bg-sky-500/20 border-sky-400 text-sky-300"

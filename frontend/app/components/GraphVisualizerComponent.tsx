@@ -15,13 +15,30 @@ import {
     EdgeChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api, SpatialNode } from "../lib/api";
+import {
+    api,
+    GraphEdgeRecord,
+    GraphNodeSummary,
+    ObjectLocation,
+    SpatialNode,
+} from "../lib/api";
+
+export interface FleetNodeData extends Record<string, unknown> {
+    label: string;
+    isRoom: boolean;
+    vla?: SpatialNode;
+    map_image?: string;
+    parametric_svg?: string;
+    locations?: ObjectLocation[];
+    parentRoomId?: string;
+    parentData?: FleetNodeData;
+}
 
 interface GraphVisualizerProps {
     workspaceId?: string;
     activeNodeName?: string;
     activeTopology?: SpatialNode | null;
-    onNodeSelect: (nodeId: string, nodeRecord: any) => void;
+    onNodeSelect: (nodeId: string, nodeRecord: FleetNodeData) => void;
 }
 
 const DIRECTION_ANGLES: Record<string, number> = {
@@ -41,14 +58,14 @@ export default function GraphVisualizerComponent({
     activeTopology,
     onNodeSelect,
 }: GraphVisualizerProps) {
-    const [nodes, setNodes] = useState<Node[]>([]);
+    const [nodes, setNodes] = useState<Node<FleetNodeData>[]>([]);
     const [edges, setEdges] = useState<Edge[]>([]);
     const [roomCount, setRoomCount] = useState<number>(1);
     const [portalCount, setPortalCount] = useState<number>(0);
 
     const buildGraphElements = useCallback(
-        (rawNodes: any[], rawEdges: any[]) => {
-            const effectiveRawNodes =
+        (rawNodes: GraphNodeSummary[], rawEdges: GraphEdgeRecord[]) => {
+            const effectiveRawNodes: GraphNodeSummary[] =
                 rawNodes && rawNodes.length > 0
                     ? rawNodes
                     : activeTopology
@@ -61,30 +78,34 @@ export default function GraphVisualizerComponent({
                       ]
                     : [];
 
-            const formattedNodes: Node[] = [];
+            const formattedNodes: Node<FleetNodeData>[] = [];
             const formattedEdges: Edge[] = [];
             let totalPortals = 0;
 
-            effectiveRawNodes.forEach((n: any, i: number) => {
+            effectiveRawNodes.forEach((n: GraphNodeSummary, i: number) => {
                 const isActive = n.id === activeNodeName || effectiveRawNodes.length === 1;
                 const centerX = (i % 3) * 620 + 460;
                 const centerY = Math.floor(i / 3) * 480 + 300;
-                const vla: SpatialNode | undefined = n.vla || (n.id === activeTopology?.node_name ? activeTopology : undefined);
+                const vla: SpatialNode | undefined =
+                    n.vla ||
+                    (n.id === activeTopology?.node_name ? activeTopology : undefined);
                 const anchorsCount = vla?.static_anchors?.length || 0;
                 const objectsCount = vla?.dynamic_objects?.length || 0;
                 const dims = vla?.room_geometry?.approx_dimensions || "10m x 7m";
 
+                const roomData: FleetNodeData = {
+                    label: `${n.id}\n[${dims} · ${anchorsCount}A / ${objectsCount}O]`,
+                    isRoom: true,
+                    vla,
+                    map_image: n.map_image,
+                    parametric_svg: n.parametric_svg,
+                    locations: n.locations || [],
+                };
+
                 formattedNodes.push({
                     id: n.id,
                     position: { x: centerX - 115, y: centerY - 36 },
-                    data: {
-                        label: `${n.id}\n[${dims} · ${anchorsCount}A / ${objectsCount}O]`,
-                        isRoom: true,
-                        vla: vla,
-                        map_image: n.map_image,
-                        parametric_svg: n.parametric_svg,
-                        locations: n.locations || [],
-                    },
+                    data: roomData,
                     style: {
                         background: isActive ? "#064e3b" : "#0f172a",
                         color: "#f8fafc",
@@ -108,11 +129,15 @@ export default function GraphVisualizerComponent({
                 navEdges.forEach((nav, navIdx) => {
                     totalPortals += 1;
                     const dirKey = (nav.cardinal_direction || "N").toUpperCase();
-                    const deg = DIRECTION_ANGLES[dirKey] ?? navIdx * (360 / Math.max(1, navEdges.length));
+                    const deg =
+                        DIRECTION_ANGLES[dirKey] ??
+                        navIdx * (360 / Math.max(1, navEdges.length));
                     const rad = ((deg - 90) * Math.PI) / 180;
                     const radiusX = 270;
                     const radiusY = 195;
                     const portalId = `portal-${n.id}-${nav.edge_id || navIdx}`;
+
+                    const portalLabel = `[${dirKey}] ${nav.edge_id.replace(/_/g, " ").toUpperCase()}\n${nav.description || ""}`;
 
                     formattedNodes.push({
                         id: portalId,
@@ -121,10 +146,12 @@ export default function GraphVisualizerComponent({
                             y: centerY + radiusY * Math.sin(rad) - 28,
                         },
                         data: {
-                            label: `[${dirKey}] ${nav.edge_id.replace(/_/g, " ").toUpperCase()}\n${nav.description || ""}`,
+                            label: portalLabel,
                             isRoom: false,
                             parentRoomId: n.id,
                             parentData: {
+                                label: roomData.label,
+                                isRoom: true,
                                 vla,
                                 map_image: n.map_image,
                                 parametric_svg: n.parametric_svg,
@@ -162,7 +189,7 @@ export default function GraphVisualizerComponent({
                 });
             });
 
-            (rawEdges || []).forEach((e: any) => {
+            (rawEdges || []).forEach((e: GraphEdgeRecord) => {
                 formattedEdges.push({
                     id: e.id,
                     source: e.source,
@@ -184,21 +211,11 @@ export default function GraphVisualizerComponent({
         [activeNodeName, activeTopology]
     );
 
-    const fetchGraph = useCallback(async () => {
-        try {
-            const data = await api.getGraph(workspaceId);
-            buildGraphElements(data.nodes || [], data.edges || []);
-        } catch (err) {
-            console.error("Error fetching graph data:", err);
-            buildGraphElements([], []);
-        }
-    }, [workspaceId, buildGraphElements]);
-
     const onNodeClick = useCallback(
-        (_event: React.MouseEvent, node: Node) => {
+        (_event: React.MouseEvent, node: Node<FleetNodeData>) => {
             if (node.data?.isRoom) {
                 onNodeSelect(node.id, node.data);
-            } else if (node.data?.parentRoomId) {
+            } else if (node.data?.parentRoomId && node.data.parentData) {
                 onNodeSelect(String(node.data.parentRoomId), node.data.parentData);
             }
         },
@@ -206,17 +223,37 @@ export default function GraphVisualizerComponent({
     );
 
     useEffect(() => {
-        fetchGraph();
+        let cancelled = false;
+        const runFetch = async () => {
+            try {
+                const data = await api.getGraph(workspaceId);
+                if (!cancelled) {
+                    buildGraphElements(data.nodes || [], data.edges || []);
+                }
+            } catch (err) {
+                console.error("Error fetching graph data:", err);
+                if (!cancelled) {
+                    buildGraphElements([], []);
+                }
+            }
+        };
+
+        void runFetch();
         const interval = setInterval(() => {
             if (typeof document === "undefined" || document.visibilityState === "visible") {
-                fetchGraph();
+                void runFetch();
             }
         }, 5000);
-        return () => clearInterval(interval);
-    }, [fetchGraph]);
+
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [workspaceId, buildGraphElements]);
 
     const onNodesChange = useCallback(
-        (changes: NodeChange[]) => setNodes((nds) => applyNodeChanges(changes, nds)),
+        (changes: NodeChange<Node<FleetNodeData>>[]) =>
+            setNodes((nds) => applyNodeChanges(changes, nds)),
         []
     );
 

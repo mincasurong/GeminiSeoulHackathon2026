@@ -192,10 +192,16 @@ export async function triggerGoogleOAuthLogin(
       accessToken: credential?.accessToken || undefined,
     });
     onSuccess(verified);
-  } catch (err: any) {
-    if (err?.code === "auth/popup-closed-by-user") {
+  } catch (err: unknown) {
+    const firebaseCode =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (firebaseCode === "auth/popup-closed-by-user") {
       return;
     }
-    onError?.(err instanceof Error ? err : new Error(err?.message || "Google Sign-In failed."));
+    onError?.(
+      err instanceof Error ? err : new Error(String(err) || "Google Sign-In failed.")
+    );
   }
 }

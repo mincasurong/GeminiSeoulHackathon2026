@@ -52,6 +52,17 @@ export interface TranslationStrings {
   downloadLabel: string;
   manageBillingBtn: string;
   footerTagline: string;
+  twinModeHybrid: string;
+  twinModeSplats: string;
+  twinModeNerf: string;
+  twinModePointCloud: string;
+  twinModePanorama: string;
+  twinFrustumsLabel: string;
+  twinMeasureLabel: string;
+  twinDownloadPly: string;
+  twinDownloadSplat: string;
+  twinDownloadNerf: string;
+  twinStep4Label: string;
 }
 
 export const TRANSLATIONS: Record<Locale, TranslationStrings> = {
@@ -106,6 +117,17 @@ export const TRANSLATIONS: Record<Locale, TranslationStrings> = {
     downloadLabel: "Download",
     manageBillingBtn: "Manage Subscription & Billing",
     footerTagline: "SPATIAL_OS Studio · 2D CAD & 3D Digital Twin",
+    twinModeHybrid: "Hybrid Twin",
+    twinModeSplats: "3DGS Splats",
+    twinModeNerf: "NeRF Volume",
+    twinModePointCloud: "Point Cloud",
+    twinModePanorama: "360° Dome",
+    twinFrustumsLabel: "SLAM Frustums",
+    twinMeasureLabel: "Laser Measure",
+    twinDownloadPly: "Download .PLY",
+    twinDownloadSplat: "Download .SPLAT",
+    twinDownloadNerf: "Download NeRF Grid",
+    twinStep4Label: "4. 3DGS, NeRF & 360° Spatial Twin Synthesis",
   },
   ko: {
     openingBadge: "1st Place 공간 지능 AI",
@@ -157,6 +179,17 @@ export const TRANSLATIONS: Record<Locale, TranslationStrings> = {
     downloadLabel: "다운로드",
     manageBillingBtn: "구독 & 결제 관리",
     footerTagline: "SPATIAL_OS Studio · 2D CAD & 3D Digital Twin",
+    twinModeHybrid: "하이브리드 트윈",
+    twinModeSplats: "3DGS 스플랫",
+    twinModeNerf: "NeRF 볼륨",
+    twinModePointCloud: "포인트 클라우드",
+    twinModePanorama: "360° 파노라마",
+    twinFrustumsLabel: "SLAM 카메라 프러스텀",
+    twinMeasureLabel: "레이저 거리 측정",
+    twinDownloadPly: ".PLY 다운로드",
+    twinDownloadSplat: ".SPLAT 다운로드",
+    twinDownloadNerf: "NeRF 그리드 다운로드",
+    twinStep4Label: "4. 3DGS, NeRF & 360° 공간 트윈 합성",
   },
   ja: {
     openingBadge: "第1位 空間知能 AI",
@@ -208,6 +241,17 @@ export const TRANSLATIONS: Record<Locale, TranslationStrings> = {
     downloadLabel: "ダウンロード",
     manageBillingBtn: "サブスクリプション & 決済管理",
     footerTagline: "SPATIAL_OS Studio · 2D CAD & 3D Digital Twin",
+    twinModeHybrid: "ハイブリッドツイン",
+    twinModeSplats: "3DGS スプラット",
+    twinModeNerf: "NeRF ボリューム",
+    twinModePointCloud: "点群 (Point Cloud)",
+    twinModePanorama: "360° パノラマ",
+    twinFrustumsLabel: "SLAM 視錐台",
+    twinMeasureLabel: "レーザー計測",
+    twinDownloadPly: ".PLY ダウンロード",
+    twinDownloadSplat: ".SPLAT ダウンロード",
+    twinDownloadNerf: "NeRF グリッド出力",
+    twinStep4Label: "4. 3DGS・NeRF・360°空間ツイン合成",
   },
   zh: {
     openingBadge: "第一名 空间智能 AI",
@@ -259,6 +303,17 @@ export const TRANSLATIONS: Record<Locale, TranslationStrings> = {
     downloadLabel: "下载",
     manageBillingBtn: "订阅与支付管理",
     footerTagline: "SPATIAL_OS Studio · 2D CAD & 3D Digital Twin",
+    twinModeHybrid: "混合数字孪生",
+    twinModeSplats: "3DGS 高斯泼溅",
+    twinModeNerf: "NeRF 神经辐射场",
+    twinModePointCloud: "三维点云",
+    twinModePanorama: "360° 全景穹顶",
+    twinFrustumsLabel: "SLAM 相机视锥",
+    twinMeasureLabel: "激光测距",
+    twinDownloadPly: "下载 .PLY",
+    twinDownloadSplat: "下载 .SPLAT",
+    twinDownloadNerf: "下载 NeRF 网格",
+    twinStep4Label: "4. 3DGS、NeRF 与 360° 空间孪生合成",
   },
   es: {
     openingBadge: "1er Lugar IA de Inteligencia Espacial",
@@ -310,5 +365,16 @@ export const TRANSLATIONS: Record<Locale, TranslationStrings> = {
     downloadLabel: "Descargar",
     manageBillingBtn: "Suscripción y Pagos",
     footerTagline: "SPATIAL_OS Studio · CAD 2D y Gemelo Digital 3D",
+    twinModeHybrid: "Gemelo Híbrido",
+    twinModeSplats: "3DGS Splats",
+    twinModeNerf: "Volumen NeRF",
+    twinModePointCloud: "Nube de Puntos",
+    twinModePanorama: "Domo 360°",
+    twinFrustumsLabel: "Frustums SLAM",
+    twinMeasureLabel: "Medición Láser",
+    twinDownloadPly: "Descargar .PLY",
+    twinDownloadSplat: "Descargar .SPLAT",
+    twinDownloadNerf: "Descargar Malla NeRF",
+    twinStep4Label: "4. Síntesis 3DGS, NeRF y Gemelo 360°",
   },
 };

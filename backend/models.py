@@ -1,5 +1,9 @@
+import math
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field, model_validator
+
+
+VALID_GEOMETRY_PRIMITIVES = ("box", "cylinder", "plane", "recess")
 
 
 def _coerce_str(val: Any, default: str = "") -> str:
@@ -23,17 +27,31 @@ def _coerce_str(val: Any, default: str = "") -> str:
 
 
 def _coerce_optional_float(val: Any) -> Optional[float]:
-    if val is None:
+    if val is None or isinstance(val, bool):
         return None
     if isinstance(val, (int, float)):
-        return float(val)
+        fval = float(val)
+        return fval if math.isfinite(fval) else None
     if isinstance(val, str):
         cleaned = "".join(c for c in val if (c.isdigit() or c in ".-"))
         try:
-            return float(cleaned) if cleaned else None
+            fval = float(cleaned) if cleaned else None
+            return fval if (fval is not None and math.isfinite(fval)) else None
         except Exception:
             return None
     return None
+
+
+def _coerce_clamped_float(val: Any, default: float, min_val: float, max_val: float) -> float:
+    parsed = _coerce_optional_float(val)
+    if parsed is None:
+        return default
+    return max(min_val, min(max_val, parsed))
+
+
+def _coerce_geometry_primitive(val: Any) -> str:
+    cleaned = _coerce_str(val, "box").strip().lower()
+    return cleaned if cleaned in VALID_GEOMETRY_PRIMITIVES else "box"
 
 
 def _coerce_bbox(val: Any) -> Optional[List[float]]:
@@ -110,6 +128,34 @@ class LoopClosure(BaseModel):
         return out
 
 
+class MaterialPBR(BaseModel):
+    roughness: float = Field(default=0.55, ge=0.0, le=1.0)
+    metallic: float = Field(default=0.10, ge=0.0, le=1.0)
+    opacity: float = Field(default=1.0, ge=0.05, le=1.0)
+    emissive: float = Field(default=0.0, ge=0.0, le=2.0)
+    base_color_hex: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if not isinstance(data, dict):
+            return {}
+        out = dict(data)
+        out["roughness"] = _coerce_clamped_float(out.get("roughness"), 0.55, 0.0, 1.0)
+        out["metallic"] = _coerce_clamped_float(out.get("metallic"), 0.10, 0.0, 1.0)
+        out["opacity"] = _coerce_clamped_float(out.get("opacity"), 1.0, 0.05, 1.0)
+        out["emissive"] = _coerce_clamped_float(out.get("emissive"), 0.0, 0.0, 2.0)
+        raw_hex = out.get("base_color_hex")
+        if raw_hex is None:
+            out["base_color_hex"] = None
+        else:
+            cleaned = _coerce_str(raw_hex).strip()
+            out["base_color_hex"] = cleaned if cleaned else None
+        return out
+
+
 class StaticAnchor(BaseModel):
     anchor_id: str = Field(..., description="Unique snake_case identifier")
     type: str = Field(default="Architectural Feature")
@@ -119,6 +165,10 @@ class StaticAnchor(BaseModel):
     associated_keypoints: List[str] = Field(default_factory=list)
     bbox: Optional[List[float]] = Field(None)
     height_m: Optional[float] = Field(None)
+    elevation_m: float = Field(default=0.0, ge=0.0, le=8.0)
+    depth_m: Optional[float] = None
+    geometry_primitive: str = Field(default="box")
+    material_pbr: MaterialPBR = Field(default_factory=MaterialPBR)
 
     @model_validator(mode="before")
     @classmethod
@@ -145,6 +195,12 @@ class StaticAnchor(BaseModel):
         out["associated_keypoints"] = [_coerce_str(x) for x in raw_kps] if isinstance(raw_kps, list) else []
         out["bbox"] = _coerce_bbox(out.get("bbox"))
         out["height_m"] = _coerce_optional_float(out.get("height_m"))
+        out["elevation_m"] = _coerce_clamped_float(out.get("elevation_m"), 0.0, 0.0, 8.0)
+        raw_depth = _coerce_optional_float(out.get("depth_m"))
+        out["depth_m"] = raw_depth if (raw_depth is not None and raw_depth > 0.0) else None
+        out["geometry_primitive"] = _coerce_geometry_primitive(out.get("geometry_primitive"))
+        raw_pbr = out.get("material_pbr")
+        out["material_pbr"] = raw_pbr if isinstance(raw_pbr, (dict, MaterialPBR)) else {}
         return out
 
 
@@ -157,6 +213,10 @@ class DynamicObject(BaseModel):
     relative_to_keypoint: Optional[str] = Field(None)
     bbox: Optional[List[float]] = Field(None)
     height_m: Optional[float] = Field(None)
+    elevation_m: float = Field(default=0.0, ge=0.0, le=8.0)
+    depth_m: Optional[float] = None
+    geometry_primitive: str = Field(default="box")
+    material_pbr: MaterialPBR = Field(default_factory=MaterialPBR)
 
     @model_validator(mode="before")
     @classmethod
@@ -183,6 +243,12 @@ class DynamicObject(BaseModel):
             out["relative_to_keypoint"] = _coerce_str(out["relative_to_keypoint"])
         out["bbox"] = _coerce_bbox(out.get("bbox"))
         out["height_m"] = _coerce_optional_float(out.get("height_m"))
+        out["elevation_m"] = _coerce_clamped_float(out.get("elevation_m"), 0.0, 0.0, 8.0)
+        raw_depth = _coerce_optional_float(out.get("depth_m"))
+        out["depth_m"] = raw_depth if (raw_depth is not None and raw_depth > 0.0) else None
+        out["geometry_primitive"] = _coerce_geometry_primitive(out.get("geometry_primitive"))
+        raw_pbr = out.get("material_pbr")
+        out["material_pbr"] = raw_pbr if isinstance(raw_pbr, (dict, MaterialPBR)) else {}
         return out
 
 
@@ -218,6 +284,10 @@ class RoomGeometry(BaseModel):
     center_description: Optional[str] = Field(None)
     perimeter_keypoints_order: List[str] = Field(default_factory=list)
     polygon_points: List[List[float]] = Field(default_factory=list)
+    ceiling_height_m: float = Field(default=2.8, ge=1.8, le=12.0)
+    camera_height_m: float = Field(default=1.55, ge=0.5, le=3.5)
+    room_width_m: Optional[float] = None
+    room_depth_m: Optional[float] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -246,6 +316,12 @@ class RoomGeometry(BaseModel):
                     if x is not None and y is not None:
                         clean_poly.append([x, y])
         out["polygon_points"] = clean_poly
+        out["ceiling_height_m"] = _coerce_clamped_float(out.get("ceiling_height_m"), 2.8, 1.8, 12.0)
+        out["camera_height_m"] = _coerce_clamped_float(out.get("camera_height_m"), 1.55, 0.5, 3.5)
+        raw_width = _coerce_optional_float(out.get("room_width_m"))
+        out["room_width_m"] = raw_width if (raw_width is not None and raw_width > 0.0) else None
+        raw_depth = _coerce_optional_float(out.get("room_depth_m"))
+        out["room_depth_m"] = raw_depth if (raw_depth is not None and raw_depth > 0.0) else None
         return out
 
 
@@ -367,6 +443,40 @@ class NodeImagesResponse(BaseModel):
     node_id: str
     images: List[str]
     count: int
+
+
+class CameraPose(BaseModel):
+    sector_index: int
+    label: str
+    nominal_yaw_deg: float
+    adjusted_yaw_deg: float
+    fov_h_deg: float = 64.0
+    fov_v_deg: float = 49.5
+    position_m: List[float] = Field(default_factory=lambda: [0.0, 1.55, 0.0])
+    seam_ncc_confidence: float = 0.85
+    gain_rgb: List[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
+
+
+class ReconstructionStats(BaseModel):
+    point_count: int
+    splat_count: int
+    nerf_grid_shape: List[int]
+    panorama_size: List[int]
+    room_dimensions_m: List[float]
+    loop_closure_residual_deg: float
+    synthesis_ms: float
+
+
+class SpatialReconstructionResponse(BaseModel):
+    node_name: str
+    workspace_id: str = "default"
+    stats: ReconstructionStats
+    camera_poses: List[CameraPose]
+    panorama_equirect_b64: str
+    point_cloud_b64: str
+    splat_binary_b64: str
+    nerf_grid_b64: str
+    nerf_aabb_m: List[List[float]]
 
 
 class WorkspaceInfo(BaseModel):

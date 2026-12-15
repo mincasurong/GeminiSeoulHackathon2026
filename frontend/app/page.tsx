@@ -14,7 +14,8 @@ import SaasHeaderBar, { AppStage } from "./components/SaasHeaderBar";
 import OpeningScreen from "./components/OpeningScreen";
 import AuthScreen from "./components/AuthScreen";
 import IntroScreen from "./components/IntroScreen";
-import { useSpatialWorkspace } from "./lib/useSpatialWorkspace";
+import { useSpatialWorkspace, type ViewMode } from "./lib/useSpatialWorkspace";
+import type { ExportFormat } from "./lib/api";
 import { Locale, TRANSLATIONS } from "./lib/i18n";
 import {
   Download,
@@ -25,6 +26,16 @@ import {
 } from "lucide-react";
 
 type MainWorkspaceTab = "VIEWPORT" | "SCAN" | "CHAT";
+
+const CHAT_EXPORT_FORMATS: readonly ExportFormat[] = [
+  "svg",
+  "dxf",
+  "ply",
+  "splat",
+  "nerf_grid",
+  "ros2",
+  "json",
+];
 
 export default function Home() {
   const [locale, setLocale] = useState<Locale>("en");
@@ -71,8 +82,15 @@ export default function Home() {
     handleBillingSuccess,
     handleAnalysisComplete,
     handleSelectFleetNode,
-    handleExportArtifact,
+    handleExport,
   } = useSpatialWorkspace("default");
+
+  const viewportTabs: { key: ViewMode; label: string }[] = [
+    { key: "MAP", label: t.view2DMap },
+    { key: "TWIN", label: t.view3DTwin },
+    { key: "GRAPH", label: t.viewGraph },
+    { key: "FLEET", label: t.viewFleet },
+  ];
 
   if (stage === "opening") {
     return (
@@ -189,17 +207,12 @@ export default function Home() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex bg-slate-900 border border-slate-800 rounded-xl p-1 gap-1">
-                    {[
-                      { key: "MAP", label: t.view2DMap },
-                      { key: "TWIN", label: t.view3DTwin },
-                      { key: "GRAPH", label: t.viewGraph },
-                      { key: "FLEET", label: t.viewFleet },
-                    ].map((tab) => (
+                    {viewportTabs.map((tab) => (
                       <button
                         key={tab.key}
                         type="button"
                         onClick={() => {
-                          setViewMode(tab.key as any);
+                          setViewMode(tab.key);
                           recordAppUsage();
                         }}
                         className={`px-3 py-1 rounded-lg font-bold text-xs transition-all cursor-pointer ${
@@ -214,15 +227,35 @@ export default function Home() {
                   </div>
 
                   {topology && (
-                    <button
-                      type="button"
-                      onClick={() => handleExportArtifact("dxf")}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-mono font-bold text-xs bg-slate-900 text-sky-300 hover:bg-slate-800 border border-slate-700 cursor-pointer"
-                      title="AutoCAD .DXF Download"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>.DXF</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleExport("dxf")}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-mono font-bold text-xs bg-slate-900 text-sky-300 hover:bg-slate-800 border border-slate-700 cursor-pointer"
+                        title="AutoCAD .DXF Download"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>.DXF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExport("ply")}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-mono font-bold text-xs bg-slate-900 text-emerald-300 hover:bg-slate-800 border border-slate-700 cursor-pointer"
+                        title={t.twinDownloadPly}
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>.PLY</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExport("splat")}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-mono font-bold text-xs bg-slate-900 text-cyan-300 hover:bg-slate-800 border border-slate-700 cursor-pointer"
+                        title={t.twinDownloadSplat}
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>.SPLAT</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -259,6 +292,9 @@ export default function Home() {
                     topology={topology}
                     selectedObjectId={selectedObjectId}
                     onSelectObject={setSelectedObjectId}
+                    workspaceId={workspaceId}
+                    sourceImages={sourceImages}
+                    onExportFormat={handleExport}
                   />
                 )}
               </div>
@@ -308,11 +344,11 @@ export default function Home() {
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {(["svg", "dxf", "ros2", "json"] as const).map((fmt) => (
+                  {CHAT_EXPORT_FORMATS.map((fmt) => (
                     <button
                       key={fmt}
                       type="button"
-                      onClick={() => handleExportArtifact(fmt)}
+                      onClick={() => handleExport(fmt)}
                       className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold uppercase text-emerald-300 border border-slate-700 cursor-pointer"
                     >
                       .{fmt} {t.downloadLabel}

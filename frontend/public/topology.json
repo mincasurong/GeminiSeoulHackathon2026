@@ -2,7 +2,11 @@
     "node_name": "Building Elevator Lobby and Stairwell",
     "room_geometry": {
         "shape": "recessed-alcove-rectangular",
-        "approx_dimensions": "10m x 7m x 2.8m",
+        "approx_dimensions": "10m x 7m x 2.85m",
+        "ceiling_height_m": 2.85,
+        "camera_height_m": 1.55,
+        "room_width_m": 10.0,
+        "room_depth_m": 7.0,
         "flooring_material": "Polished grey marble tiles with subtle veining",
         "wall_finish": "Light travertine stone panels with brushed steel & brass trim",
         "center_description": "Polished grey marble floor with clear vantage point to elevator on North, Golden Door on East, and Staircase on West/South.",
@@ -100,7 +104,17 @@
             "image_indices": [0],
             "associated_keypoints": ["kp_7_0_elevator_frame"],
             "bbox": [22.0, 49.2, 30.5, 53.2],
-            "height_m": 1.5
+            "height_m": 1.5,
+            "elevation_m": 1.25,
+            "depth_m": 0.12,
+            "geometry_primitive": "plane",
+            "material_pbr": {
+                "roughness": 0.25,
+                "metallic": 0.45,
+                "opacity": 1.0,
+                "emissive": 0.15,
+                "base_color_hex": "#1E293B"
+            }
         },
         {
             "anchor_id": "elevator",
@@ -110,7 +124,17 @@
             "image_indices": [0, 1],
             "associated_keypoints": ["kp_7_0_elevator_frame", "kp_0_1_ne_corner"],
             "bbox": [11.5, 39.8, 35.5, 62.5],
-            "height_m": 2.4
+            "height_m": 2.4,
+            "elevation_m": 0.0,
+            "depth_m": 0.35,
+            "geometry_primitive": "recess",
+            "material_pbr": {
+                "roughness": 0.18,
+                "metallic": 0.9,
+                "opacity": 1.0,
+                "emissive": 0.0,
+                "base_color_hex": "#CBD5E1"
+            }
         },
         {
             "anchor_id": "golden_door",
@@ -120,7 +144,17 @@
             "image_indices": [2, 3],
             "associated_keypoints": ["kp_1_2_east_doorframe", "kp_2_3_se_wall"],
             "bbox": [31.5, 66.8, 53.8, 86.2],
-            "height_m": 2.3
+            "height_m": 2.3,
+            "elevation_m": 0.0,
+            "depth_m": 0.22,
+            "geometry_primitive": "box",
+            "material_pbr": {
+                "roughness": 0.22,
+                "metallic": 0.85,
+                "opacity": 0.72,
+                "emissive": 0.0,
+                "base_color_hex": "#D4AF37"
+            }
         },
         {
             "anchor_id": "reception_desk",
@@ -130,7 +164,17 @@
             "image_indices": [3],
             "associated_keypoints": ["kp_2_3_se_wall"],
             "bbox": [45.0, 78.0, 67.8, 86.0],
-            "height_m": 1.15
+            "height_m": 1.15,
+            "elevation_m": 0.0,
+            "depth_m": 0.75,
+            "geometry_primitive": "box",
+            "material_pbr": {
+                "roughness": 0.38,
+                "metallic": 0.12,
+                "opacity": 1.0,
+                "emissive": 0.05,
+                "base_color_hex": "#5C4033"
+            }
         },
         {
             "anchor_id": "staircase_structure",
@@ -140,7 +184,17 @@
             "image_indices": [4, 5, 6, 7],
             "associated_keypoints": ["kp_4_5_stairs_landing", "kp_5_6_west_railing"],
             "bbox": [38.0, 8.5, 82.5, 43.5],
-            "height_m": 2.6
+            "height_m": 2.6,
+            "elevation_m": 0.0,
+            "depth_m": 3.2,
+            "geometry_primitive": "box",
+            "material_pbr": {
+                "roughness": 0.5,
+                "metallic": 0.3,
+                "opacity": 1.0,
+                "emissive": 0.0,
+                "base_color_hex": "#E2E8F0"
+            }
         }
     ],
     "dynamic_objects": [
@@ -152,7 +206,17 @@
             "image_indices": [2, 3],
             "relative_to_keypoint": "kp_1_2_east_doorframe",
             "bbox": [55.5, 82.5, 82.5, 92.8],
-            "height_m": 1.6
+            "height_m": 1.6,
+            "elevation_m": 0.0,
+            "depth_m": 0.65,
+            "geometry_primitive": "cylinder",
+            "material_pbr": {
+                "roughness": 0.72,
+                "metallic": 0.02,
+                "opacity": 1.0,
+                "emissive": 0.0,
+                "base_color_hex": "#2E7D32"
+            }
         },
         {
             "object_id": "vista_restaurant_sign",
@@ -162,7 +226,17 @@
             "image_indices": [7],
             "relative_to_keypoint": "kp_6_7_nw_corner",
             "bbox": [21.5, 36.0, 43.5, 39.5],
-            "height_m": 1.5
+            "height_m": 1.5,
+            "elevation_m": 1.3,
+            "depth_m": 0.1,
+            "geometry_primitive": "plane",
+            "material_pbr": {
+                "roughness": 0.28,
+                "metallic": 0.55,
+                "opacity": 1.0,
+                "emissive": 0.12,
+                "base_color_hex": "#C59B27"
+            }
         }
     ],
     "spatial_relations": [

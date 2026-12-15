@@ -16,6 +16,18 @@ interface NodeCaptureProps {
     workspaceId?: string;
 }
 
+interface UploadNodeResult {
+    status?: string;
+    node_name?: string;
+    topology?: SpatialNode;
+    map_image?: string;
+    parametric_svg?: string;
+    locations?: ObjectLocation[];
+    engine?: string;
+    message?: string;
+    detail?: string;
+}
+
 const compressImage = (file: File, maxDim = 1024): Promise<File> => {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -73,6 +85,7 @@ export default function NodeCaptureComponent({
         { id: 1, label: "Topology & Parametric SLAM Graph", model: stepOneModelLabel },
         { id: 2, label: "Text-Bridge & CAD Blueprint Synthesis", model: "3.8 Flash" },
         { id: 3, label: "Visual Object Grounding & Metric BBoxes", model: "3.8 Flash" },
+        { id: 4, label: "3DGS / NeRF / Point Cloud & 360° Synthesis", model: "3D Engine" },
     ];
 
     const directions = [
@@ -133,14 +146,14 @@ export default function NodeCaptureComponent({
         }
 
         try {
-            let finalData = await api.uploadNodeStream(formData, (evt) => {
+            const finalData: UploadNodeResult | null = await api.uploadNodeStream(formData, (evt) => {
                 if (evt.step) setCurrentStep(evt.step);
                 if (evt.label) setStepStatusLabel(evt.label);
             }).catch(async () => {
-                return await api.uploadNode(formData);
+                return (await api.uploadNode(formData)) as UploadNodeResult;
             });
 
-            setCurrentStep(3);
+            setCurrentStep(4);
 
             if (finalData && finalData.status === "success") {
                 setMessage(`✓ Synthesized '${finalData.node_name}' (${finalData.engine}).`);
@@ -155,11 +168,11 @@ export default function NodeCaptureComponent({
                 setFiles(Array(8).fill(null));
                 setCustomNodeName("");
             } else {
-                setMessage((finalData as any)?.detail || "Upload failed.");
+                setMessage(finalData?.detail || "Upload failed.");
             }
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error(err);
-            setMessage(err.message || "VLA pipeline processing error.");
+            setMessage(err instanceof Error ? err.message : "VLA pipeline processing error.");
         } finally {
             setIsUploading(false);
             onBusyChange(false);
@@ -288,7 +301,7 @@ export default function NodeCaptureComponent({
                                 VLA Live Stream
                             </span>
                         </div>
-                        <span className="text-[10px] font-mono text-slate-400">Step {currentStep}/3</span>
+                        <span className="text-[10px] font-mono text-slate-400">Step {currentStep}/4</span>
                     </div>
                     {stepStatusLabel && (
                         <div className="text-[10px] font-mono text-sky-400 mb-2 truncate">

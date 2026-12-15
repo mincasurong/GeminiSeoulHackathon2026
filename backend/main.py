@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import time
 import asyncio
 import logging
@@ -27,9 +28,20 @@ from models import (
     NodeImagesResponse, WorkspaceInfo, WorkspaceTierUpdatePayload,
     GoogleAuthVerifyPayload, UserProfileResponse, AdminUserTierUpdatePayload,
     BillingCheckoutPayload, BillingCheckoutResponse, PaymentReceipt,
-    BillingCancelPayload, BillingCancelResponse
+    BillingCancelPayload, BillingCancelResponse,
+    SpatialReconstructionResponse,
 )
 from vla_service import VLAService
+from reconstruction import (
+    build_spatial_reconstruction,
+    normalize_sector_image_bytes,
+    pack_reconstruction_response,
+)
+from exporters import (
+    generate_ply_point_cloud,
+    generate_splat_binary,
+    generate_nerf_grid_package,
+)
 from storage import (
     WorkspaceStore,
     DEFAULT_GOOGLE_CLIENT_ID,
@@ -71,6 +83,60 @@ def _sync_legacy_globals(workspace_id: str = "default") -> None:
     node_map_images = store.node_map_images[workspace_id]
 
 
+_DEFAULT_SAMPLE_IMAGES_CACHE: Optional[List[Dict[str, str]]] = None
+
+
+def _natural_sort_key(filename: str) -> List[Any]:
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", filename)]
+
+
+def _load_default_sample_images() -> List[Dict[str, str]]:
+    global _DEFAULT_SAMPLE_IMAGES_CACHE
+    if _DEFAULT_SAMPLE_IMAGES_CACHE is not None:
+        return [dict(img) for img in _DEFAULT_SAMPLE_IMAGES_CACHE]
+
+    candidate_dirs = [
+        os.path.join(os.path.dirname(__file__), "out", "input_imgs"),
+        os.path.join(os.path.dirname(__file__), "..", "frontend", "public", "input_imgs"),
+        os.path.join(os.path.dirname(__file__), "public", "input_imgs"),
+        os.path.join("frontend", "public", "input_imgs"),
+        os.path.join(".", "out", "input_imgs"),
+    ]
+    loaded: List[Dict[str, str]] = []
+    for img_dir in candidate_dirs:
+        if not os.path.isdir(img_dir):
+            continue
+        try:
+            jpg_files = sorted(
+                (f for f in os.listdir(img_dir) if f.lower().endswith((".jpg", ".jpeg"))),
+                key=_natural_sort_key,
+            )
+        except Exception as e:
+            logger.warning(f"Could not list sample images in '{img_dir}': {e}")
+            continue
+        if not jpg_files:
+            continue
+        for fname in jpg_files[:8]:
+            fpath = os.path.join(img_dir, fname)
+            try:
+                with open(fpath, "rb") as f:
+                    raw_bytes = f.read()
+                jpeg_bytes, _ = normalize_sector_image_bytes(
+                    raw_bytes, max_width=640, max_height=480, quality=78
+                )
+                loaded.append({
+                    "mime_type": "image/jpeg",
+                    "data": base64.b64encode(jpeg_bytes).decode("ascii"),
+                })
+            except Exception as e:
+                logger.warning(f"Could not normalize sample image '{fpath}': {e}")
+        if loaded:
+            break
+
+    _DEFAULT_SAMPLE_IMAGES_CACHE = loaded
+    return [dict(img) for img in loaded]
+
+
 def _seed_default_sample_topology(workspace_id: str = "default") -> None:
     store.ensure_workspace(workspace_id)
     existing_nodes = store.node_data.get(workspace_id, {})
@@ -78,7 +144,32 @@ def _seed_default_sample_topology(workspace_id: str = "default") -> None:
     if existing_nodes:
         existing_sample = existing_nodes.get(default_node_name)
         anchors = (existing_sample or {}).get("static_anchors") or []
-        if not existing_sample or (anchors and anchors[0].get("bbox")):
+        if not existing_sample or (anchors and anchors[0].get("bbox") and anchors[0].get("material_pbr")):
+            if existing_sample and len(store.node_images.get(workspace_id, {}).get(default_node_name, [])) == 0:
+                sample_images = _load_default_sample_images()
+                if sample_images:
+                    existing_locs = (
+                        store.node_locations.get(workspace_id, {}).get(default_node_name)
+                        or derive_default_locations(existing_sample)
+                    )
+                    existing_map = (
+                        store.node_map_images.get(workspace_id, {}).get(default_node_name)
+                        or "/default_blueprint.png"
+                    )
+                    existing_svg = (
+                        store.node_parametric_svgs.get(workspace_id, {}).get(default_node_name)
+                        or generate_parametric_svg_data_url(existing_sample, existing_locs)
+                    )
+                    store.save_node(
+                        workspace_id=workspace_id,
+                        node_name=default_node_name,
+                        topology=existing_sample,
+                        locations=existing_locs,
+                        map_image=existing_map,
+                        parametric_svg=existing_svg,
+                        images=sample_images,
+                        increment_scan=False,
+                    )
             _sync_legacy_globals("default")
             return
 
@@ -116,6 +207,7 @@ def _seed_default_sample_topology(workspace_id: str = "default") -> None:
                             break
                         except Exception:
                             pass
+                sample_images = _load_default_sample_images()
                 store.save_node(
                     workspace_id=workspace_id,
                     node_name=node_name,
@@ -123,7 +215,7 @@ def _seed_default_sample_topology(workspace_id: str = "default") -> None:
                     locations=locs,
                     map_image=default_map_img,
                     parametric_svg=param_svg,
-                    images=[],
+                    images=sample_images,
                     increment_scan=False,
                 )
                 _sync_legacy_globals("default")
@@ -688,6 +780,31 @@ async def _run_vla_pipeline(
     )
     _sync_legacy_globals(workspace_id)
 
+    yield {
+        "step": 4,
+        "status": "running",
+        "label": "4. 3DGS, NeRF & 360° Spatial Twin Synthesis",
+    }
+    try:
+        bundle = await asyncio.to_thread(
+            build_spatial_reconstruction, topology, locations, gemini_images, map_image
+        )
+        rec_payload = pack_reconstruction_response(actual_name, workspace_id, bundle)
+        store.save_reconstruction(
+            workspace_id,
+            actual_name,
+            rec_payload,
+            generate_splat_binary(bundle),
+            generate_ply_point_cloud(bundle),
+        )
+        yield {
+            "step": 4,
+            "status": "done",
+            "label": f"4. Spatial Twin Ready ({bundle.stats['point_count']:,} pts, {bundle.stats['splat_count']:,} 3DGS)",
+        }
+    except Exception as e:
+        logger.warning(f"[Step 4/4] Spatial reconstruction skipped: {e}")
+
     final_resp = UploadNodeResponse(
         status="success",
         node_name=actual_name,
@@ -698,7 +815,7 @@ async def _run_vla_pipeline(
         engine=effective_engine,
         message=f"Successfully synthesized '{actual_name}' from {len(gemini_images)} photos."
     )
-    yield {"step": 3, "status": "complete", "result": final_resp}
+    yield {"step": 4, "status": "complete", "result": final_resp}
 
 
 @app.post("/api/upload-node", response_model=UploadNodeResponse, tags=["VLA Pipeline"])
@@ -741,7 +858,7 @@ async def upload_node_stream(
             async for evt in _run_vla_pipeline(gemini_images, node_name, engine, workspace_id):
                 if evt.get("status") == "complete":
                     payload = {
-                        "step": 3,
+                        "step": evt.get("step", 4),
                         "status": "complete",
                         "result": evt["result"].model_dump(),
                     }
@@ -927,14 +1044,65 @@ async def get_graph(workspace_id: str = Query("default")):
     return GraphResponse(nodes=nodes, edges=edges, workspace_id=workspace_id)
 
 
+async def _get_or_build_reconstruction(workspace_id: str, node_id: str) -> Dict[str, Any]:
+    _seed_default_sample_topology(workspace_id)
+    unquoted_id = urllib.parse.unquote(node_id)
+    ws_nodes = store.node_data.get(workspace_id, {})
+
+    resolved_id: Optional[str] = None
+    if unquoted_id in ws_nodes:
+        resolved_id = unquoted_id
+    elif node_id in ws_nodes:
+        resolved_id = node_id
+
+    if resolved_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Node '{unquoted_id}' not found",
+        )
+
+    cached = store.get_reconstruction(workspace_id, resolved_id)
+    if cached is not None:
+        return cached
+
+    topo = ws_nodes[resolved_id]
+    locs = store.node_locations.get(workspace_id, {}).get(resolved_id) or derive_default_locations(topo)
+    imgs = store.node_images.get(workspace_id, {}).get(resolved_id) or []
+    map_img = store.node_map_images.get(workspace_id, {}).get(resolved_id)
+
+    bundle = await asyncio.to_thread(
+        build_spatial_reconstruction, topo, locs, imgs, map_img
+    )
+    payload = pack_reconstruction_response(resolved_id, workspace_id, bundle)
+    splat_bytes = generate_splat_binary(bundle)
+    ply_bytes = generate_ply_point_cloud(bundle)
+    store.save_reconstruction(workspace_id, resolved_id, payload, splat_bytes, ply_bytes)
+    return {
+        "payload": payload,
+        "splat_blob": splat_bytes,
+        "ply_blob": ply_bytes,
+    }
+
+
 @app.get("/api/node/{node_id:path}/images", response_model=NodeImagesResponse, tags=["Topology"])
 async def get_node_images(node_id: str, workspace_id: str = Query("default")):
+    _seed_default_sample_topology(workspace_id)
     unquoted_id = urllib.parse.unquote(node_id)
     ws_imgs = store.node_images.get(workspace_id, node_images)
     images = ws_imgs.get(unquoted_id) or ws_imgs.get(node_id, [])
 
     result = [f"data:{img['mime_type']};base64,{img['data']}" for img in images]
     return NodeImagesResponse(node_id=unquoted_id, images=result, count=len(result))
+
+
+@app.get(
+    "/api/node/{node_id:path}/reconstruction",
+    response_model=SpatialReconstructionResponse,
+    tags=["3D Reconstruction"],
+)
+async def get_node_reconstruction(node_id: str, workspace_id: str = Query("default")):
+    rec = await _get_or_build_reconstruction(workspace_id, node_id)
+    return SpatialReconstructionResponse(**rec["payload"])
 
 
 @app.get("/api/node/{node_id:path}/export", tags=["CAD & Robotics Export"])
@@ -948,45 +1116,84 @@ async def export_node_artifact(
     ws_nodes = store.node_data.get(workspace_id, node_data)
     ws_locs = store.node_locations.get(workspace_id, {})
 
-    topo = ws_nodes.get(unquoted_id) or ws_nodes.get(node_id)
-    if not topo:
+    resolved_id = unquoted_id if unquoted_id in ws_nodes else (node_id if node_id in ws_nodes else None)
+    if resolved_id is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Node '{unquoted_id}' not found in workspace '{workspace_id}'."
         )
-    locs = ws_locs.get(unquoted_id) or ws_locs.get(node_id) or derive_default_locations(topo)
+    topo = ws_nodes[resolved_id]
+    locs = ws_locs.get(resolved_id) or derive_default_locations(topo)
     fmt = format.strip().lower()
-    safe_slug = "".join(c if c.isalnum() else "_" for c in unquoted_id)
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", resolved_id).strip("_") or "spatial_node"
 
     if fmt == "svg":
         return Response(
             content=generate_parametric_svg(topo, locs),
             media_type="image/svg+xml",
-            headers={"Content-Disposition": f'attachment; filename="{safe_slug}_blueprint.svg"'}
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_blueprint.svg"'}
         )
     if fmt == "dxf":
         return Response(
             content=generate_dxf_blueprint(topo, locs),
             media_type="application/dxf",
-            headers={"Content-Disposition": f'attachment; filename="{safe_slug}_cad.dxf"'}
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_cad.dxf"'}
         )
     if fmt == "ros2":
         return Response(
-            content=json.dumps(generate_ros2_mission(unquoted_id, topo, locs), indent=2),
+            content=json.dumps(generate_ros2_mission(resolved_id, topo, locs), indent=2),
             media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="{safe_slug}_nav2_waypoints.json"'}
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_nav2_waypoints.json"'}
+        )
+    if fmt == "json":
+        payload = {
+            "node_name": resolved_id,
+            "workspace_id": workspace_id,
+            "topology": topo,
+            "locations": locs,
+        }
+        return Response(
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_topology.json"'}
+        )
+    if fmt == "ply":
+        rec = await _get_or_build_reconstruction(workspace_id, resolved_id)
+        return Response(
+            content=rec["ply_blob"],
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_pointcloud.ply"'}
+        )
+    if fmt == "splat":
+        rec = await _get_or_build_reconstruction(workspace_id, resolved_id)
+        return Response(
+            content=rec["splat_blob"],
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_3dgs.splat"'}
+        )
+    if fmt == "nerf_grid":
+        rec = await _get_or_build_reconstruction(workspace_id, resolved_id)
+        rec_payload = rec["payload"]
+        stats = rec_payload.get("stats") or {}
+        aabb = rec_payload.get("nerf_aabb_m") or [[-5.0, 0.0, -3.75], [5.0, 2.8, 3.75]]
+        nerf_pkg = {
+            "node_name": rec_payload.get("node_name", resolved_id),
+            "resolution": stats.get("nerf_grid_shape", [64, 32, 64]),
+            "nerf_aabb_m": aabb,
+            "aabb_min": aabb[0],
+            "aabb_max": aabb[1],
+            "encoding": "zlib_uint8_rgba_sigma",
+            "data_b64": rec_payload["nerf_grid_b64"],
+        }
+        return Response(
+            content=json.dumps(nerf_pkg, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_nerf_grid.json"'}
         )
 
-    payload = {
-        "node_name": unquoted_id,
-        "workspace_id": workspace_id,
-        "topology": topo,
-        "locations": locs,
-    }
-    return Response(
-        content=json.dumps(payload, indent=2),
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{safe_slug}_topology.json"'}
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=f"Unsupported export format '{fmt}'. Supported formats: svg, dxf, ros2, json, ply, splat, nerf_grid."
     )
 
 

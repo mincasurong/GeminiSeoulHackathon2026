@@ -1,11 +1,33 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { ReactFlow, Background, Controls, MiniMap, Node, Edge, Handle, Position, MarkerType } from '@xyflow/react';
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  MiniMap,
+  Node,
+  NodeProps,
+  Edge,
+  Handle,
+  Position,
+  MarkerType,
+} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { SpatialNode } from '../lib/api';
 
-const RootNode = ({ data }: any) => (
+type RootNodeData = { label: string; dims?: string };
+type KeypointNodeData = { label: string; bearing?: number; dist?: number };
+type AnchorNodeData = { label: string; sublabel: string; direction?: string };
+type ObjectNodeData = { label: string; sublabel: string; direction?: string };
+
+type SemanticFlowNode =
+  | Node<RootNodeData, 'root'>
+  | Node<KeypointNodeData, 'keypoint'>
+  | Node<AnchorNodeData, 'anchor'>
+  | Node<ObjectNodeData, 'object'>;
+
+const RootNode = ({ data }: NodeProps<Node<RootNodeData>>) => (
   <div className="bg-purple-950/95 px-4 py-2.5 rounded-xl text-white font-bold font-mono text-xs border-2 border-purple-400 shadow-[0_0_24px_rgba(168,85,247,0.4)] text-center min-w-[180px]">
     <Handle type="target" position={Position.Top} className="!w-2 !h-2 !bg-purple-300" />
     <div className="text-[9px] uppercase tracking-widest text-purple-300 mb-0.5">SLAM ROOT NODE</div>
@@ -15,7 +37,7 @@ const RootNode = ({ data }: any) => (
   </div>
 );
 
-const KeypointNode = ({ data }: any) => (
+const KeypointNode = ({ data }: NodeProps<Node<KeypointNodeData>>) => (
   <div className="bg-slate-900/95 px-2.5 py-1.5 rounded-lg border-2 border-emerald-400 shadow-[0_0_15px_rgba(0,255,157,0.25)] font-mono text-center min-w-[120px]">
     <Handle type="target" position={Position.Top} className="!w-1.5 !h-1.5 !bg-emerald-400" />
     <div className="text-[9px] font-extrabold text-emerald-300 uppercase tracking-wider">
@@ -26,7 +48,7 @@ const KeypointNode = ({ data }: any) => (
   </div>
 );
 
-const AnchorNode = ({ data }: any) => (
+const AnchorNode = ({ data }: NodeProps<Node<AnchorNodeData>>) => (
   <div className="bg-sky-950/95 px-3 py-1.5 rounded-lg text-white font-mono text-xs border-2 border-sky-400 shadow-[0_0_14px_rgba(56,189,248,0.25)] text-center min-w-[130px]">
     <Handle type="target" position={Position.Top} className="!w-1.5 !h-1.5 !bg-sky-300" />
     <div className="text-[9px] text-sky-300 font-bold uppercase">{data.direction || 'ANCHOR'} · {data.sublabel}</div>
@@ -35,7 +57,7 @@ const AnchorNode = ({ data }: any) => (
   </div>
 );
 
-const ObjectNode = ({ data }: any) => (
+const ObjectNode = ({ data }: NodeProps<Node<ObjectNodeData>>) => (
   <div className="bg-amber-500/95 px-3 py-1.5 rounded-lg text-slate-950 font-bold font-mono text-xs border-2 border-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.35)] text-center min-w-[130px]">
     <Handle type="target" position={Position.Top} className="!w-1.5 !h-1.5 !bg-amber-900" />
     <div className="text-[9px] text-amber-950/80 font-extrabold uppercase">{data.direction || 'DYNAMIC'} · {data.sublabel}</div>
@@ -55,7 +77,7 @@ export default function SemanticGraph({ data }: { data: SpatialNode }) {
   const { nodes, edges } = useMemo(() => {
     if (!data) return { nodes: [], edges: [] };
 
-    const flowNodes: Node[] = [];
+    const flowNodes: SemanticFlowNode[] = [];
     const flowEdges: Edge[] = [];
 
     const centerX = 520;

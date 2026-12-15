@@ -42,6 +42,16 @@ function buildHeaders(extra: Record<string, string> = {}): Record<string, string
 
 export type EngineType = "gemini-4-argon" | "gemini-4-hydrogen" | "gemini";
 export type SubscriptionTier = "free" | "pro" | "enterprise";
+export type ExportFormat = "svg" | "dxf" | "ros2" | "json" | "ply" | "splat" | "nerf_grid";
+export type GeometryPrimitive = "box" | "cylinder" | "plane" | "recess";
+
+export interface MaterialPBR {
+    roughness: number;
+    metallic: number;
+    opacity: number;
+    emissive: number;
+    base_color_hex?: string | null;
+}
 
 export interface SeamKeypoint {
     keypoint_id: string;
@@ -74,6 +84,48 @@ export interface RoomGeometry {
     center_description?: string;
     perimeter_keypoints_order?: string[];
     polygon_points?: number[][];
+    ceiling_height_m?: number;
+    camera_height_m?: number;
+    room_width_m?: number | null;
+    room_depth_m?: number | null;
+}
+
+export interface StaticAnchor {
+    anchor_id: string;
+    type: string;
+    cardinal_direction?: string;
+    description: string;
+    image_indices: number[];
+    associated_keypoints?: string[];
+    bbox?: number[];
+    height_m?: number;
+    elevation_m?: number;
+    depth_m?: number | null;
+    geometry_primitive?: GeometryPrimitive | string;
+    material_pbr?: MaterialPBR;
+}
+
+export interface DynamicObject {
+    object_id: string;
+    type: string;
+    cardinal_direction?: string;
+    description: string;
+    image_indices: number[];
+    relative_to_keypoint?: string;
+    bbox?: number[];
+    height_m?: number;
+    elevation_m?: number;
+    depth_m?: number | null;
+    geometry_primitive?: GeometryPrimitive | string;
+    material_pbr?: MaterialPBR;
+}
+
+export interface NavigableEdge {
+    edge_id: string;
+    cardinal_direction?: string;
+    description: string;
+    visual_cue: string;
+    keypoint_anchor?: string;
 }
 
 export interface SpatialNode {
@@ -81,34 +133,65 @@ export interface SpatialNode {
     room_geometry?: RoomGeometry;
     seam_keypoints?: SeamKeypoint[];
     loop_closure?: LoopClosure;
-    static_anchors: {
-        anchor_id: string;
-        type: string;
-        cardinal_direction?: string;
-        description: string;
-        image_indices: number[];
-        associated_keypoints?: string[];
-        bbox?: number[];
-        height_m?: number;
-    }[];
-    dynamic_objects: {
-        object_id: string;
-        type: string;
-        cardinal_direction?: string;
-        description: string;
-        image_indices: number[];
-        relative_to_keypoint?: string;
-        bbox?: number[];
-        height_m?: number;
-    }[];
+    static_anchors: StaticAnchor[];
+    dynamic_objects: DynamicObject[];
     spatial_relations?: SpatialRelation[];
-    navigable_edges: {
-        edge_id: string;
-        cardinal_direction?: string;
-        description: string;
-        visual_cue: string;
-        keypoint_anchor?: string;
-    }[];
+    navigable_edges: NavigableEdge[];
+}
+
+export interface CameraPose {
+    sector_index: number;
+    label: string;
+    nominal_yaw_deg: number;
+    adjusted_yaw_deg: number;
+    fov_h_deg: number;
+    fov_v_deg: number;
+    position_m: number[];
+    seam_ncc_confidence: number;
+    gain_rgb: number[];
+}
+
+export interface ReconstructionStats {
+    point_count: number;
+    splat_count: number;
+    nerf_grid_shape: number[];
+    panorama_size: number[];
+    room_dimensions_m: number[];
+    loop_closure_residual_deg: number;
+    synthesis_ms: number;
+}
+
+export interface SpatialReconstructionResponse {
+    node_name: string;
+    workspace_id: string;
+    stats: ReconstructionStats;
+    camera_poses: CameraPose[];
+    panorama_equirect_b64: string;
+    point_cloud_b64: string;
+    splat_binary_b64: string;
+    nerf_grid_b64: string;
+    nerf_aabb_m: number[][];
+}
+
+export interface GraphNodeSummary {
+    id: string;
+    data?: Record<string, unknown>;
+    vla?: SpatialNode;
+    map_image?: string;
+    parametric_svg?: string;
+    locations?: ObjectLocation[];
+}
+
+export interface GraphEdgeRecord {
+    id: string;
+    source: string;
+    target: string;
+}
+
+export interface GraphResponse {
+    nodes: GraphNodeSummary[];
+    edges: GraphEdgeRecord[];
+    workspace_id?: string;
 }
 
 export interface ObjectLocation {
@@ -254,7 +337,7 @@ export const api = {
         return res.json();
     },
 
-    getGraph: async (workspaceId: string = "default") => {
+    getGraph: async (workspaceId: string = "default"): Promise<GraphResponse> => {
         const res = await fetch(
             `${API_BASE_URL}/graph?workspace_id=${encodeURIComponent(workspaceId)}`,
             {
@@ -405,12 +488,31 @@ export const api = {
         return data;
     },
 
+    getNodeReconstruction: async (
+        nodeId: string,
+        workspaceId: string = "default"
+    ): Promise<SpatialReconstructionResponse> => {
+        const res = await fetch(
+            `${API_BASE_URL}/node/${encodeURIComponent(nodeId)}/reconstruction?workspace_id=${encodeURIComponent(workspaceId)}`,
+            {
+                headers: buildHeaders(),
+                credentials: "include",
+                signal: AbortSignal.timeout(300_000),
+            }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.detail || `HTTP ${res.status}`);
+        }
+        return data as SpatialReconstructionResponse;
+    },
+
     getExportUrl: (
-        nodeName: string,
-        format: "svg" | "dxf" | "ros2" | "json",
+        nodeId: string,
+        format: ExportFormat = "svg",
         workspaceId: string = "default"
     ): string => {
-        return `${API_BASE_URL}/node/${encodeURIComponent(nodeName)}/export?format=${format}&workspace_id=${encodeURIComponent(workspaceId)}`;
+        return `${API_BASE_URL}/node/${encodeURIComponent(nodeId)}/export?format=${format}&workspace_id=${encodeURIComponent(workspaceId)}`;
     },
 
     getAdminOverview: async (adminEmail: string) => {

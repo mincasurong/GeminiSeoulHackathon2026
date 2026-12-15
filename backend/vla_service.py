@@ -143,6 +143,8 @@ class VLAService:
 
         actual_name = vla_result.get("node_name") or default_node_name
         vla_result["node_name"] = str(actual_name)
+        if vla_result.get("room_geometry") is None:
+            vla_result.pop("room_geometry", None)
         try:
             from models import SpatialNode
             vla_result = SpatialNode(**vla_result).model_dump()
@@ -360,6 +362,72 @@ class VLAService:
         return sanitized_locations
 
     @staticmethod
+    def _build_metric_context_summary(topology: Dict[str, Any]) -> str:
+        rg = topology.get("room_geometry") or {}
+        metric_lines: List[str] = []
+        dims = rg.get("approx_dimensions")
+        ceil_h = rg.get("ceiling_height_m")
+        cam_h = rg.get("camera_height_m")
+        rw = rg.get("room_width_m")
+        rd = rg.get("room_depth_m")
+
+        dim_parts = []
+        if dims:
+            dim_parts.append(f"approx_dimensions={dims}")
+        if rw is not None and rd is not None:
+            dim_parts.append(f"footprint={rw}m x {rd}m")
+        if ceil_h is not None:
+            dim_parts.append(f"ceiling_height_m={ceil_h}m")
+        if cam_h is not None:
+            dim_parts.append(f"camera_height_m={cam_h}m")
+        if dim_parts:
+            metric_lines.append("Room 3D Metrics: " + ", ".join(dim_parts))
+
+        mat_parts = []
+        if rg.get("flooring_material"):
+            mat_parts.append(f"floor={rg['flooring_material']}")
+        if rg.get("wall_finish"):
+            mat_parts.append(f"walls={rg['wall_finish']}")
+        if mat_parts:
+            metric_lines.append("Room Surfaces: " + "; ".join(mat_parts))
+
+        entity_lines: List[str] = []
+        for group_key, id_key in (("static_anchors", "anchor_id"), ("dynamic_objects", "object_id")):
+            for item in topology.get(group_key) or []:
+                eid = item.get(id_key)
+                if not eid:
+                    continue
+                specs = []
+                if item.get("height_m") is not None:
+                    specs.append(f"height={item['height_m']}m")
+                if item.get("elevation_m") is not None:
+                    specs.append(f"elevation={item['elevation_m']}m")
+                if item.get("depth_m") is not None:
+                    specs.append(f"depth={item['depth_m']}m")
+                if item.get("geometry_primitive"):
+                    specs.append(f"shape={item['geometry_primitive']}")
+                pbr = item.get("material_pbr")
+                if isinstance(pbr, dict) and pbr:
+                    pbr_bits = []
+                    if pbr.get("base_color_hex"):
+                        pbr_bits.append(f"color={pbr['base_color_hex']}")
+                    if pbr.get("metallic") is not None:
+                        pbr_bits.append(f"metallic={pbr['metallic']}")
+                    if pbr.get("roughness") is not None:
+                        pbr_bits.append(f"roughness={pbr['roughness']}")
+                    if pbr.get("opacity") is not None and float(pbr["opacity"]) < 1.0:
+                        pbr_bits.append(f"opacity={pbr['opacity']}")
+                    if pbr_bits:
+                        specs.append("material(" + ", ".join(pbr_bits) + ")")
+                if specs:
+                    entity_lines.append(f"- {eid}: " + ", ".join(specs))
+
+        if entity_lines:
+            metric_lines.append("Entity 3D Priors & Materials:\n" + "\n".join(entity_lines))
+
+        return "\n".join(metric_lines)
+
+    @staticmethod
     def chat_with_environment(
         query: str,
         topology: Dict[str, Any],
@@ -397,7 +465,11 @@ class VLAService:
             text = turn.get("text", turn.get("content", ""))
             conv_text += f"{role.capitalize()}: {text}\n"
 
-        parts.append(build_chat_prompt(topology, conv_text, query))
+        chat_prompt = build_chat_prompt(topology, conv_text, query)
+        metric_summary = VLAService._build_metric_context_summary(topology)
+        if metric_summary:
+            chat_prompt = f"### 3D Metric & Surface Context Summary:\n{metric_summary}\n\n{chat_prompt}"
+        parts.append(chat_prompt)
 
         response = VLAService._generate_content(
             model=active_model,

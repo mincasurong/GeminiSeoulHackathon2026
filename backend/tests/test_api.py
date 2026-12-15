@@ -3,6 +3,7 @@ import uuid
 from fastapi.testclient import TestClient
 from main import app, VLA_RATE_LIMIT_MAX_REQUESTS, _rate_limit_buckets
 from storage import issue_session_token, verify_session_token
+from vla_service import VLAService
 
 client = TestClient(app)
 
@@ -173,7 +174,16 @@ def test_cad_and_ros2_exports():
     assert len(ros_data["waypoints"]) > 0
 
 
-def test_query_planner_with_waypoints():
+def test_query_planner_with_waypoints(monkeypatch):
+    monkeypatch.setattr(
+        VLAService,
+        "plan_trajectory",
+        staticmethod(lambda **kwargs: {
+            "status": "success",
+            "plan": [kwargs.get("current_node") or "Building Elevator Lobby and Stairwell"],
+            "message": "Deterministic offline trajectory.",
+        }),
+    )
     res = client.post(
         "/api/query-planner",
         json={
@@ -308,7 +318,11 @@ def test_runtime_config_and_google_oauth_verify():
     client.cookies.clear()
 
 
-def test_upload_size_limit_and_rate_limiting():
+def test_upload_size_limit_and_rate_limiting(monkeypatch):
+    def _offline_planner(**kwargs):
+        raise RuntimeError("Offline mocked Gemini API")
+
+    monkeypatch.setattr(VLAService, "plan_trajectory", staticmethod(_offline_planner))
     oversized_bytes = b"x" * (15 * 1024 * 1024 + 128)
     files = [("images", ("huge.jpg", io.BytesIO(oversized_bytes), "image/jpeg"))]
     upload_res = client.post(
