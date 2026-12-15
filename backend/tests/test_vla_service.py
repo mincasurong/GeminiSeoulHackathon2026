@@ -1,5 +1,6 @@
 import pytest
 import vla_service
+from model_config import MODEL_PRO, MODEL_FLASH, resolve_engine_model
 from vla_service import _clean_and_parse_json, DIRECTION_PRESETS, VLAService
 
 
@@ -51,8 +52,8 @@ def test_generate_content_dual_engine_fallback(monkeypatch):
     class DummyModels:
         def generate_content(self, *, model, contents, config=None):
             calls.append(model)
-            if model == "gemini-4-argon":
-                raise RuntimeError("404 Model gemini-4-argon not found in region")
+            if model == "gemini-4-neon":
+                raise RuntimeError("404 Model gemini-4-neon not found in region")
             return {"model": model, "ok": True}
 
     class DummyClient:
@@ -60,12 +61,32 @@ def test_generate_content_dual_engine_fallback(monkeypatch):
 
     monkeypatch.setattr(vla_service, "client", DummyClient())
     resp = VLAService._generate_content(
-        model="gemini-4-argon",
+        model="gemini-4-neon",
         contents=["test"],
         fallback_model="gemini-4-hydrogen",
     )
-    assert calls == ["gemini-4-argon", "gemini-4-hydrogen"]
+    assert calls == ["gemini-4-neon", "gemini-4-hydrogen"]
     assert resp["model"] == "gemini-4-hydrogen"
+
+
+def test_resolve_engine_model_neon_and_legacy_aliases():
+    assert MODEL_PRO == "gemini-4-neon"
+    assert MODEL_FLASH == "gemini-4-hydrogen"
+
+    assert resolve_engine_model("gemini-4-neon", MODEL_FLASH) == "gemini-4-neon"
+    assert resolve_engine_model("neon", MODEL_FLASH) == "gemini-4-neon"
+    assert resolve_engine_model("pro", MODEL_FLASH) == "gemini-4-neon"
+    assert resolve_engine_model("gemini-4-hydrogen", MODEL_PRO) == "gemini-4-hydrogen"
+    assert resolve_engine_model("hydrogen", MODEL_PRO) == "gemini-4-hydrogen"
+
+    # Legacy alias compatibility
+    assert resolve_engine_model("argon", MODEL_FLASH) == "gemini-4-neon"
+    assert resolve_engine_model("gemini-4-argon", MODEL_FLASH) == "gemini-4-neon"
+    assert resolve_engine_model("3.7-flash", MODEL_PRO) == "gemini-4-hydrogen"
+    assert resolve_engine_model("gemini-3.7-flash", MODEL_PRO) == "gemini-4-hydrogen"
+    assert resolve_engine_model("gemini-3.8-flash", MODEL_PRO) == "gemini-4-hydrogen"
+    assert resolve_engine_model("flash", MODEL_PRO) == "gemini-4-hydrogen"
+    assert resolve_engine_model("gemini", MODEL_PRO) == "gemini-4-neon"
 
 
 def test_locate_objects_normalizes_1000_scale(monkeypatch):

@@ -67,7 +67,7 @@ const compressImage = (file: File, maxDim = 1024): Promise<File> => {
 export default function NodeCaptureComponent({
     onAnalysisComplete,
     onBusyChange,
-    selectedEngine = "gemini-4-argon",
+    selectedEngine = "gemini-4-neon",
     workspaceId = "default",
 }: NodeCaptureProps) {
     const [files, setFiles] = useState<(File | null)[]>(Array(8).fill(null));
@@ -79,12 +79,12 @@ export default function NodeCaptureComponent({
     const hasAutoTriggered = useRef(false);
 
     const stepOneModelLabel =
-        selectedEngine === "gemini-4-hydrogen" ? "3.8 Flash" : "v4 Argon Pro";
+        selectedEngine === "gemini-4-hydrogen" ? "v4 Hydrogen" : "v4 Neon Pro";
 
     const steps = [
         { id: 1, label: "Topology & Parametric SLAM Graph", model: stepOneModelLabel },
-        { id: 2, label: "Text-Bridge & CAD Blueprint Synthesis", model: "3.8 Flash" },
-        { id: 3, label: "Visual Object Grounding & Metric BBoxes", model: "3.8 Flash" },
+        { id: 2, label: "Text-Bridge & CAD Blueprint Synthesis", model: "v4 Hydrogen" },
+        { id: 3, label: "Visual Object Grounding & Metric BBoxes", model: "v4 Hydrogen" },
         { id: 4, label: "3DGS / NeRF / Point Cloud & 360° Synthesis", model: "3D Engine" },
     ];
 

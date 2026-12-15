@@ -7,7 +7,7 @@
 [![YouTube Demo](https://img.shields.io/badge/🎥_YouTube-Demo_%26_Pitch-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=rZI6C7XsnY4)
 [![FastAPI](https://img.shields.io/badge/FastAPI-4.0.0-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-16.1.6-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org)
-[![Gemini](https://img.shields.io/badge/Google_Gemini-4_Argon_%26_3.8_Flash-00FF9D?style=for-the-badge&logo=googlebard&logoColor=black)](https://ai.google.dev)
+[![Gemini](https://img.shields.io/badge/Google_Gemini-4_Neon_%26_4_Hydrogen-00FF9D?style=for-the-badge&logo=googlebard&logoColor=black)](https://ai.google.dev)
 [![Developed by m9g](https://img.shields.io/badge/Developed_by-m9g-38BDF8?style=for-the-badge&logo=github&logoColor=black)](https://mincasurong.github.io)
 
 <br />
@@ -16,7 +16,7 @@
   <img src="docs/gemini_space_260902.gif" alt="GeminiSpace Animated Cockpit Demo" width="100%" />
 </p>
 
-**An autonomous indoor spatial intelligence & robotics navigation SaaS operating system powered by Google Gemini 4 Argon & Gemini 4 Hydrogen.**  
+**An autonomous indoor spatial intelligence & robotics navigation SaaS operating system powered by Google Gemini 4 Neon & Gemini 4 Hydrogen.**  
 *Transforms 8 ordinary panoramic smartphone photos (`0:N` → `7:NW`) into Visual SLAM relational property graphs, deterministic Parametric CAD blueprints (SVG & AutoCAD R12 DXF), photorealistic 2D orthographic floor plans, 3D voxel digital twins, and ROS2 `Nav2_FollowWaypoints` robotic navigation trajectories.*
 
 </div>
@@ -48,7 +48,7 @@
 
 **GeminiSpace (Spatial OS)** was created during the **Gemini 3 Seoul Hackathon** on **February 28, 2026** (hosted by **Google DeepMind**, **Google AI Studio**, **Cerebral Valley**, and **AttentionX** in Seoul, Korea).
 
-Competing against 111 advanced AI engineering teams, GeminiSpace won **1st Place in the Gemini in Hard Tech Track**, and has since evolved into **SPATIAL_OS v4.0 Cloud** with dual-engine Gemini 4 Argon / 3.8 Flash reasoning, deterministic CAD/DXF synthesis, multi-tenant persistence, and 5-language internationalization.
+Competing against 111 advanced AI engineering teams, GeminiSpace won **1st Place in the Gemini in Hard Tech Track**, and has since evolved into **SPATIAL_OS v4.0 Cloud** with dual-engine Gemini 4 Neon / Gemini 4 Hydrogen reasoning, deterministic CAD/DXF synthesis, multi-tenant persistence, and 5-language internationalization.
 
 ### 📰 Official Press & Links
 * **Google Korea Official Blog Article:** [구글 블로그 인터뷰: "단 7시간 만에 혼자 구현하는 AI 공간 솔루션 완성"](https://blog.google/intl/ko-kr/company-news/inside-google/gemini-seoul-hackathon-first/)
@@ -81,7 +81,7 @@ GeminiSpace solves this by combining **Step 1.5 Parametric CAD Pre-Synthesis** w
 ```mermaid
 flowchart LR
     subgraph S1["Step 1: SLAM Topology"]
-        P["8 Directional Photos\n(0:N → 7:NW)"] --> TOPO["Gemini 4 Argon / 3.8 Flash\n(SLAM Keypoints & Property Graph)"]
+        P["8 Directional Photos\n(0:N → 7:NW)"] --> TOPO["Gemini 4 Neon / Gemini 4 Hydrogen\n(SLAM Keypoints & Property Graph)"]
         TOPO --> CAD["Step 1.5: Parametric CAD\n(Polar Polygon, SVG & Initial BBoxes)"]
     end
 
@@ -102,7 +102,7 @@ flowchart LR
 ```
 
 1. **Step 1: Visual SLAM Topology Extraction (`extract_topology`)**:  
-   Analyzes 8 directional photos taken sequentially at $45^\circ$ increments from the room center ($0^\circ\text{ N} \to 315^\circ\text{ NW}$). Uses `gemini-4-argon` (with automatic fallback to `gemini-4-hydrogen`) to extract a **Relational Spatial Property Graph** (`SpatialNode`: `seam_keypoints`, `loop_closure`, `room_geometry`, `static_anchors`, `dynamic_objects`, `spatial_relations`, and `navigable_edges`).
+   Analyzes 8 directional photos taken sequentially at $45^\circ$ increments from the room center ($0^\circ\text{ N} \to 315^\circ\text{ NW}$). Uses `gemini-4-neon` (with automatic fallback to `gemini-4-hydrogen`) to extract a **Relational Spatial Property Graph** (`SpatialNode`: `seam_keypoints`, `loop_closure`, `room_geometry`, `static_anchors`, `dynamic_objects`, `spatial_relations`, and `navigable_edges`).
 2. **Step 1.5: Deterministic Parametric CAD Pre-Synthesis (`exporters.py`)**:  
    Immediately converts polar seam keypoint distances ($1.2\text{m}\text{--}5.0\text{m}$) into a closed `[8.0, 92.0]%` room polygon (`compute_polygon_from_keypoints`), computes initial bounding boxes (`derive_default_locations`), and streams a `1600x900` Parametric CAD SVG data URL to the frontend before image synthesis even begins.
 3. **Step 2a: Material & Geometric Layout Text-Bridge (`extract_layout_description`)**:  
@@ -224,12 +224,12 @@ The frontend provides a progressive 4-stage workflow with instant language switc
                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  Cognitive VLA Brain: Dual-Engine Google Gemini API                     │
-│  ├── Step 1:   SLAM Topology Extraction ──► gemini-4-argon (→3.8-flash) │
+│  ├── Step 1:   SLAM Topology Extraction ──► gemini-4-neon (→hydrogen)   │
 │  ├── Step 1.5: Parametric CAD & Polygon ──► Deterministic Math (No LLM) │
-│  ├── Step 2a:  Layout Text-Bridge       ──► gemini-4-hydrogen            │
+│  ├── Step 2a:  Layout Text-Bridge       ──► gemini-4-hydrogen           │
 │  ├── Step 2b:  2D Blueprint Synthesis   ──► gemini-3.1-flash-image      │
-│  ├── Step 3:   Calibrated Grounding     ──► gemini-4-hydrogen            │
-│  └── Chat / Trajectory Planner          ──► gemini-4-argon (→3.8-flash) │
+│  ├── Step 3:   Calibrated Grounding     ──► gemini-4-hydrogen           │
+│  └── Chat / Trajectory Planner          ──► gemini-4-neon (→hydrogen)   │
 └────────────────────────────────────┬────────────────────────────────────┘
                                      │ ROS2 Action / CAD Export
                                      ▼
@@ -242,17 +242,17 @@ The frontend provides a progressive 4-stage workflow with instant language switc
 
 ## ⚡ Gemini Models Allocation & Dual-Engine Resilience
 
-Configured centrally in `backend/model_config.py`, `VLAService._generate_content` provides **Dual-Engine Resilience**: Pro-tier steps default to **`gemini-4-argon`** and transparently fall back to **`gemini-4-hydrogen`** if preview entitlement, regional availability, or quota limits are encountered. All synchronous SDK calls run off the event loop via `asyncio.to_thread`.
+Configured centrally in `backend/model_config.py`, `VLAService._generate_content` provides **Dual-Engine Resilience**: Pro-tier steps default to **`gemini-4-neon`** and transparently fall back to **`gemini-4-hydrogen`** if preview entitlement, regional availability, or quota limits are encountered. All synchronous SDK calls run off the event loop via `asyncio.to_thread`.
 
 | Pipeline Step | Primary Model | Automatic Fallback | Role Description |
 | :--- | :--- | :--- | :--- |
-| **Step 1: Topology Extraction** | `gemini-4-argon` | `gemini-4-hydrogen` | 360° SLAM seam keypoints (`thinking_budget=1024`), loop closure & property graph |
+| **Step 1: Topology Extraction** | `gemini-4-neon` | `gemini-4-hydrogen` | 360° SLAM seam keypoints (`thinking_budget=1024`), loop closure & property graph |
 | **Step 1.5: Parametric CAD** | Deterministic Math | — | Polar-to-polygon synthesis, initial bboxes & instant `1600x900` CAD SVG |
 | **Step 2a: Layout Text-Bridge** | `gemini-4-hydrogen` | — | Material extraction, floor textures & keypoint-anchored geometric specification |
 | **Step 2b: 2D Blueprint Render** | `gemini-3.1-flash-image` | `gemini-4-hydrogen` → CAD SVG | Photorealistic 16:9 orthographic 2D top-down floor plan rendering (text-only input) |
 | **Step 3: Map Grounding** | `gemini-4-hydrogen` | Tier 2/3 Parametric BBoxes | `[0, 100]%` bounding box grounding (`thinking_budget=512`, `[0,1000]` scale normalization) |
-| **Spatial Reasoning Chat** | `gemini-4-argon` | `gemini-4-hydrogen` | Multimodal environmental Q&A grounded in photos, blueprint & property graph |
-| **Trajectory Planner** | `gemini-4-argon` | `gemini-4-hydrogen` | Goal-driven multi-room path planning and exit traversal |
+| **Spatial Reasoning Chat** | `gemini-4-neon` | `gemini-4-hydrogen` | Multimodal environmental Q&A grounded in photos, blueprint & property graph |
+| **Trajectory Planner** | `gemini-4-neon` | `gemini-4-hydrogen` | Goal-driven multi-room path planning and exit traversal |
 
 ---
 
@@ -300,7 +300,7 @@ Runs the 3-step VLA pipeline from 8 multipart directional photos (`0:N` $\to$ `7
 * **Form Parameters**:
   * `node_name` (`string`): Room or zone identifier.
   * `images` (`List[UploadFile]`): 8 directional photos in clockwise order (`0:N` $\to$ `7:NW`).
-  * `engine` (`string`, default `"gemini"`): Engine selector (`"gemini-4-argon"` or `"gemini-4-hydrogen"`).
+  * `engine` (`string`, default `"gemini"`): Engine selector (`"gemini-4-neon"` or `"gemini-4-hydrogen"`).
   * `workspace_id` (`string`, default `"default"`): Multi-tenant workspace ID.
 * **Response**: Streams step progress events (`step 1` $\to$ `step 2` with immediate `parametric_svg` $\to$ `step 3` complete payload) or returns `UploadNodeResponse` (topology, map image data URL, parametric CAD SVG, and calibrated object bounding boxes).
 
@@ -383,12 +383,12 @@ gcloud run deploy geminispace-app \
 GeminiSeoulHackathon2026/
 ├── backend/                    # FastAPI v4.0 server, VLA pipeline & WorkspaceStore
 │   ├── main.py                 # REST/SSE routes (/api/*, /health, /healthz) & static SPA mount
-│   ├── vla_service.py          # VLAService: Dual-Engine Gemini 4 Argon / 3.8 Flash orchestrator
+│   ├── vla_service.py          # VLAService: Dual-Engine Gemini 4 Neon / Hydrogen orchestrator
 │   ├── prompts.py              # Structured VLA system instructions & prompt builders
 │   ├── exporters.py            # Parametric polygon math & SVG, AutoCAD R12 DXF, ROS2 exporters
 │   ├── storage.py              # SQLite WAL WorkspaceStore, SaaS metering & Cloud Firestore sync
 │   ├── models.py               # Pydantic v2 SLAM, workspace & API schemas with defensive coercers
-│   ├── model_config.py         # Centralized Gemini 4 Argon & 3.8 Flash model configuration
+│   ├── model_config.py         # Centralized Gemini 4 Neon & Gemini 4 Hydrogen model configuration
 │   ├── requirements.txt        # Python dependencies
 │   └── tests/                  # 20 automated pytest unit & integration tests
 ├── frontend/                   # Next.js 16 (App Router, static export) + React 19 + Tailwind v4

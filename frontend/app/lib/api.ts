@@ -40,7 +40,7 @@ function buildHeaders(extra: Record<string, string> = {}): Record<string, string
     return headers;
 }
 
-export type EngineType = "gemini-4-argon" | "gemini-4-hydrogen" | "gemini";
+export type EngineType = "gemini-4-neon" | "gemini-4-hydrogen" | "gemini";
 export type SubscriptionTier = "free" | "pro" | "enterprise";
 export type ExportFormat = "svg" | "dxf" | "ros2" | "json" | "ply" | "splat" | "nerf_grid";
 export type GeometryPrimitive = "box" | "cylinder" | "plane" | "recess";
@@ -319,7 +319,7 @@ export const api = {
     queryPlanner: async (
         userQuery: string,
         currentNode: string,
-        engine: EngineType = "gemini-4-argon",
+        engine: EngineType = "gemini-4-neon",
         workspaceId: string = "default"
     ) => {
         const res = await fetch(`${API_BASE_URL}/query-planner`, {
@@ -352,7 +352,7 @@ export const api = {
         query: string,
         nodeName: string,
         history: { role: string; text: string }[],
-        engine: EngineType = "gemini-4-argon",
+        engine: EngineType = "gemini-4-neon",
         workspaceId: string = "default"
     ) => {
         const res = await fetch(`${API_BASE_URL}/chat`, {

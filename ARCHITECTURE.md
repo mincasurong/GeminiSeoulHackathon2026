@@ -43,12 +43,12 @@ graph TD
     end
 
     subgraph Layer3["3. Cognitive VLA Brain (Google Gemini API)"]
-        M_TOPO["Step 1: SLAM Keypoint & Relational Topology\n(gemini-4-hydrogen)"]
+        M_TOPO["Step 1: SLAM Keypoint & Relational Topology\n(gemini-4-neon → gemini-4-hydrogen)"]
         M_LAYOUT["Step 2a: Material & Geometric Layout Description\n(gemini-4-hydrogen)"]
-        M_IMAGE["Step 2b: Photorealistic 2D Blueprint Synthesis\n(gemini-4-hydrogen)"]
+        M_IMAGE["Step 2b: Photorealistic 2D Blueprint Synthesis\n(gemini-3.1-flash-image → gemini-4-hydrogen)"]
         M_LOC["Step 3: Visual Grounding & Localization\n(gemini-4-hydrogen)"]
-        M_CHAT["Spatial Environmental Reasoning Chat\n(gemini-4-hydrogen)"]
-        M_PLAN["Goal-Driven Trajectory Graph Router\n(gemini-4-hydrogen)"]
+        M_CHAT["Spatial Environmental Reasoning Chat\n(gemini-4-neon → gemini-4-hydrogen)"]
+        M_PLAN["Goal-Driven Trajectory Graph Router\n(gemini-4-neon → gemini-4-hydrogen)"]
     end
 
     subgraph Layer4["4. Physical Hardware Bridge (ROS2 Nav2 Action Server)"]
@@ -121,12 +121,12 @@ $$\psi = \operatorname{atan2}(Y_{\text{robot}}, X_{\text{robot}}), \quad q_z = \
 
 | Step | Function | Active Model | Input | Output | Invariant / Guardrail |
 |---|---|---|---|---|---|
-| **Step 1** | `VLAService.extract_topology` | `gemini-4-hydrogen` | 8 $\times$ RGB Photos | `SpatialNode` JSON | Identifies 8 seam keypoints & validates loop closure |
+| **Step 1** | `VLAService.extract_topology` | `gemini-4-neon` (fallback `gemini-4-hydrogen`) | 8 $\times$ RGB Photos | `SpatialNode` JSON | Identifies 8 seam keypoints & validates loop closure |
 | **Step 2a** | `VLAService.extract_layout_description` | `gemini-4-hydrogen` | 8 Photos + Topology | Architectural CAD text | Extracts authentic surface materials (marble, brass, oak) |
-| **Step 2b** | `VLAService.generate_birds_eye_view` | `gemini-4-hydrogen` | **Pure text only** | 16:9 2D Data URL | Zero photos passed; strict $90^\circ$ overhead orthographic cutaway |
+| **Step 2b** | `VLAService.generate_birds_eye_view` | `gemini-3.1-flash-image` (fallback `gemini-4-hydrogen`) | **Pure text only** | 16:9 2D Data URL | Zero photos passed; strict $90^\circ$ overhead orthographic cutaway |
 | **Step 3** | `VLAService.locate_objects_in_map` | `gemini-4-hydrogen` | 2D Blueprint + Entity List | `List[ObjectLocation]` | Coordinate clamping $[2.0, 98.0\%]$ + 8-sector fallback presets |
-| **Chat** | `VLAService.chat_with_environment` | `gemini-4-hydrogen` | Query + Graph + History | Natural Language text | Grounded in topological property graph |
-| **Planner** | `VLAService.plan_trajectory` | `gemini-4-hydrogen` | Goal Query + Global Graph | Sequential Node Array | Optimal graph traversal path sequence |
+| **Chat** | `VLAService.chat_with_environment` | `gemini-4-neon` (fallback `gemini-4-hydrogen`) | Query + Graph + History | Natural Language text | Grounded in topological property graph |
+| **Planner** | `VLAService.plan_trajectory` | `gemini-4-neon` (fallback `gemini-4-hydrogen`) | Goal Query + Global Graph | Sequential Node Array | Optimal graph traversal path sequence |
 
 ---
 
@@ -229,7 +229,7 @@ sequenceDiagram
     actor User as SLAM Operator
     participant UI as Next.js 16 Dashboard
     participant API as FastAPI Backend
-    participant VLA as Gemini 4 Hydrogen Brain
+    participant VLA as Gemini 4 Neon / Hydrogen Brain
     participant ROS as ROS2 Nav2 Action Server
 
     User->>UI: Selects target fixture on 2D Blueprint (or types goal)

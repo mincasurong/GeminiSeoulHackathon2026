@@ -55,7 +55,7 @@ const SAAS_PLANS: {
     audience: "Individual users & free evaluation",
     scans: "10 room scans / mo",
     highlights: [
-      "3.8 Flash low-latency VLA (Free Mode)",
+      "Gemini 4 Hydrogen low-latency VLA (Free Mode)",
       "2D Orthographic Blueprint & 3D Voxel Twin",
       "JSON spatial property graph export",
     ],
@@ -70,7 +70,7 @@ const SAAS_PLANS: {
     audience: "AEC, PropTech, Interior Design & Surveyors",
     scans: "50 room scans / mo",
     highlights: [
-      "v4 Argon deep SLAM & 360° loop closure",
+      "Gemini 4 Neon deep SLAM & 360° loop closure",
       "AutoCAD R12 (.DXF) & Parametric .SVG export",
       "Multi-room graph stitching & floor inspector",
     ],
@@ -85,7 +85,7 @@ const SAAS_PLANS: {
     audience: "AMR fleets, warehouse automation & Digital Twins",
     scans: "Unlimited scans",
     highlights: [
-      "v4 Argon multi-room trajectory planner",
+      "Gemini 4 Neon multi-room trajectory planner",
       "Direct ROS2 Nav2 FollowWaypoints REST bridge",
       "Dedicated tenant workspace & SLA",
     ],
@@ -733,7 +733,7 @@ export default function RobotSettingsModal({
                 <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto p-3 rounded-lg bg-slate-900 border border-slate-800">
 {`curl -X POST http://localhost:8000/api/upload-node \\
   -F "node_name=warehouse_zone_a" \\
-  -F "engine=gemini-4-argon" \\
+  -F "engine=gemini-4-neon" \\
   -F "workspace_id=${wsId}" \\
   -F "images=@sector_0_N.jpg"`}
                 </pre>

@@ -160,18 +160,18 @@ export default function SaasHeaderBar({
                 type="button"
                 onClick={() => {
                   if (isPaidOrAdmin) {
-                    onSelectEngine("gemini-4-argon");
+                    onSelectEngine("gemini-4-neon");
                   } else if (onOpenSettings) {
                     onOpenSettings();
                   }
                 }}
                 className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
-                  selectedEngine === "gemini-4-argon"
+                  selectedEngine === "gemini-4-neon"
                     ? "bg-emerald-400 text-slate-950"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                v4 Argon
+                v4 Neon
               </button>
               <button
                 type="button"
@@ -182,7 +182,7 @@ export default function SaasHeaderBar({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                3.8 Flash
+                v4 Hydrogen
               </button>
             </div>
           )}

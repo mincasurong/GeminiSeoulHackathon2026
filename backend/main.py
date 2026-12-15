@@ -563,22 +563,22 @@ async def get_engines():
     return EnginesResponse(
         engines=[
             EngineInfo(
-                id="gemini-4-argon",
-                name="Gemini 4 Argon (Deep SLAM & Reasoning)",
+                id="gemini-4-neon",
+                name="Gemini 4 Neon (Deep SLAM & Reasoning)",
                 available=True,
                 tier="pro",
-                badge="PRO v4"
+                badge="NEON PRO"
             ),
             EngineInfo(
                 id="gemini-4-hydrogen",
                 name="Gemini 4 Hydrogen (Ultra-Low Latency VLA)",
                 available=True,
                 tier="free",
-                badge="18ms FLASH"
+                badge="HYDROGEN"
             ),
             EngineInfo(
                 id="gemini",
-                name="Gemini 4 Argon + 3.8 Flash Hybrid",
+                name="Gemini 4 Neon + Hydrogen Hybrid",
                 available=True,
                 tier="pro",
                 badge="HYBRID"
@@ -823,7 +823,7 @@ async def upload_node(
     request: Request,
     node_name: str = Form(...),
     images: List[UploadFile] = File(...),
-    engine: str = Form("gemini-4-argon"),
+    engine: str = Form("gemini-4-neon"),
     workspace_id: str = Form("default"),
 ):
     _check_vla_rate_limit(request)
@@ -847,7 +847,7 @@ async def upload_node_stream(
     request: Request,
     node_name: str = Form(...),
     images: List[UploadFile] = File(...),
-    engine: str = Form("gemini-4-argon"),
+    engine: str = Form("gemini-4-neon"),
     workspace_id: str = Form("default"),
 ):
     _check_vla_rate_limit(request)

@@ -30,7 +30,7 @@ const PLANNER_PROMPTS = [
 export default function CommandBarComponent({
     topology,
     systemLogs,
-    selectedEngine = "gemini-4-argon",
+    selectedEngine = "gemini-4-neon",
     workspaceId = "default",
     onAddSystemLog,
     onQueryExecuted,
@@ -43,7 +43,7 @@ export default function CommandBarComponent({
     const terminalEndRef = useRef<HTMLDivElement>(null);
 
     const engineBadgeLabel =
-        selectedEngine === "gemini-4-hydrogen" ? "3.8 Flash VLA" : "v4 Argon VLA";
+        selectedEngine === "gemini-4-hydrogen" ? "v4 Hydrogen VLA" : "v4 Neon VLA";
 
     useEffect(() => {
         if (terminalEndRef.current) {
@@ -208,7 +208,7 @@ export default function CommandBarComponent({
                                         ? 'Enter a navigation goal to compute a multi-room path and ROS2 Nav2 waypoints.'
                                         : 'Ask spatial questions about room geometry, materials, anchors, or navigation.'}
                                 </p>
-                                <span className="text-[10px] text-slate-600">Grounded in v4 Argon Relational Property Graph</span>
+                                <span className="text-[10px] text-slate-600">Grounded in Gemini 4 Neon Relational Property Graph</span>
                             </div>
                         )}
 

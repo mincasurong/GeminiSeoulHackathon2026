@@ -39,7 +39,7 @@ def test_engines_endpoint():
     data = response.json()
     assert "engines" in data
     ids = [e["id"] for e in data["engines"]]
-    assert "gemini-4-argon" in ids
+    assert "gemini-4-neon" in ids
     assert "gemini-4-hydrogen" in ids
 
 
@@ -91,7 +91,7 @@ def test_workspace_and_tier_switching():
     assert admin_tier_res.status_code == 200
     updated = admin_tier_res.json()
     assert updated["tier"] == "enterprise"
-    assert "gemini-4-argon" in updated["allowed_engines"]
+    assert "gemini-4-neon" in updated["allowed_engines"]
 
     checkout_res = client.post(
         "/api/billing/checkout",
@@ -189,7 +189,7 @@ def test_query_planner_with_waypoints(monkeypatch):
         json={
             "user_query": "Navigate to the golden_door",
             "current_node": "Building Elevator Lobby and Stairwell",
-            "engine": "gemini-4-argon",
+            "engine": "gemini-4-neon",
         },
     )
     assert res.status_code == 200
@@ -341,7 +341,7 @@ def test_upload_size_limit_and_rate_limiting(monkeypatch):
             json={
                 "user_query": "Navigate to the golden_door",
                 "current_node": "Building Elevator Lobby and Stairwell",
-                "engine": "gemini-4-argon",
+                "engine": "gemini-4-neon",
             },
         )
         assert res.status_code == 200
@@ -352,7 +352,7 @@ def test_upload_size_limit_and_rate_limiting(monkeypatch):
         json={
             "user_query": "Navigate to the golden_door",
             "current_node": "Building Elevator Lobby and Stairwell",
-            "engine": "gemini-4-argon",
+            "engine": "gemini-4-neon",
         },
     )
     assert throttled_res.status_code == 429

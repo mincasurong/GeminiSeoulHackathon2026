@@ -407,7 +407,7 @@ class ChatResponse(BaseModel):
 class QueryPayload(BaseModel):
     user_query: str
     current_node: str
-    engine: str = Field(default="gemini-4-argon")
+    engine: str = Field(default="gemini-4-neon")
     workspace_id: str = Field(default="default")
 
 

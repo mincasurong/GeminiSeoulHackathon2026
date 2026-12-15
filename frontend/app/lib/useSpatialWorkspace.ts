@@ -214,7 +214,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
           setWorkspaceId(saved.workspace_id);
         }
         if (saved.is_admin) {
-          setSelectedEngine("gemini-4-argon");
+          setSelectedEngine("gemini-4-neon");
         }
       }
     });
@@ -254,7 +254,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
         setWorkspaceId(profile.workspace_id);
       }
       if (profile.is_admin) {
-        setSelectedEngine("gemini-4-argon");
+        setSelectedEngine("gemini-4-neon");
       } else {
         setSelectedEngine("gemini-4-hydrogen");
       }
@@ -295,10 +295,10 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
         userProfile?.email
       );
       setWorkspaceInfo(updated);
-      if (newTier === "free" && !userProfile?.is_admin && selectedEngine === "gemini-4-argon") {
+      if (newTier === "free" && !userProfile?.is_admin && selectedEngine === "gemini-4-neon") {
         setSelectedEngine("gemini-4-hydrogen");
       } else if (newTier !== "free") {
-        setSelectedEngine("gemini-4-argon");
+        setSelectedEngine("gemini-4-neon");
       }
       addSystemLog(`[SAAS] Switched workspace '${workspaceId}' to ${updated.plan_name}`);
     } catch (err: unknown) {
@@ -317,7 +317,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
           `[BILLING] Subscription canceled (${orderId}) — reverted to ${updatedWorkspace.plan_name}`
         );
       } else {
-        setSelectedEngine("gemini-4-argon");
+        setSelectedEngine("gemini-4-neon");
         addSystemLog(
           `[BILLING] Subscription payment completed (${orderId}) — unlocked ${updatedWorkspace.plan_name}`
         );
