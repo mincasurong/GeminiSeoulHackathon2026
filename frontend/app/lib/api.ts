@@ -40,7 +40,7 @@ function buildHeaders(extra: Record<string, string> = {}): Record<string, string
     return headers;
 }
 
-export type EngineType = "gemini-4-neon" | "gemini-4-hydrogen" | "gemini";
+export type EngineType = "gemini-4-neon" | "gemini-4-helium" | "gemini";
 export type SubscriptionTier = "free" | "pro" | "enterprise";
 export type ExportFormat = "svg" | "dxf" | "ros2" | "json" | "ply" | "splat" | "nerf_grid";
 export type GeometryPrimitive = "box" | "cylinder" | "plane" | "recess";

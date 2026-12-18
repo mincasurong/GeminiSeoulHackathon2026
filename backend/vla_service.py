@@ -16,6 +16,10 @@ from model_config import (
     MODEL_LOCALIZATION,
     MODEL_CHAT,
     MODEL_PLANNER,
+    THINKING_LEVEL_HIGH,
+    THINKING_LEVEL_LOW,
+    THINKING_LEVEL_MINIMAL,
+    build_thinking_config,
     resolve_engine_model,
 )
 from prompts import (
@@ -124,7 +128,7 @@ class VLAService:
             system_instruction=SYSTEM_INSTRUCTION_TOPOLOGY,
             response_mime_type="application/json",
             temperature=0.2,
-            thinking_config=types.ThinkingConfig(thinking_budget=1024),
+            thinking_config=build_thinking_config(THINKING_LEVEL_HIGH),
         )
 
         logger.info(f"Extracting SLAM keypoints & relational topology using {active_model}...")
@@ -171,7 +175,7 @@ class VLAService:
         config = types.GenerateContentConfig(
             response_mime_type="text/plain",
             temperature=0.2,
-            thinking_config=types.ThinkingConfig(thinking_budget=1024),
+            thinking_config=build_thinking_config(THINKING_LEVEL_HIGH),
         )
 
         logger.info(f"Generating realistic layout description using {MODEL_LAYOUT}...")
@@ -265,7 +269,7 @@ class VLAService:
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     temperature=0.1,
-                    thinking_config=types.ThinkingConfig(thinking_budget=512),
+                    thinking_config=build_thinking_config(THINKING_LEVEL_HIGH),
                 ),
             )
 
@@ -476,7 +480,7 @@ class VLAService:
             contents=parts,
             config=types.GenerateContentConfig(
                 temperature=0.3,
-                thinking_config=types.ThinkingConfig(thinking_budget=512),
+                thinking_config=build_thinking_config(THINKING_LEVEL_HIGH),
             ),
             fallback_model=MODEL_FLASH,
         )
@@ -503,7 +507,7 @@ class VLAService:
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 temperature=0.1,
-                thinking_config=types.ThinkingConfig(thinking_budget=512),
+                thinking_config=build_thinking_config(THINKING_LEVEL_HIGH),
             ),
             fallback_model=MODEL_FLASH,
         )

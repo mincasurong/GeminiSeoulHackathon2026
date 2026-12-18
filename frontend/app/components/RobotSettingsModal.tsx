@@ -55,7 +55,7 @@ const SAAS_PLANS: {
     audience: "Individual users & free evaluation",
     scans: "10 room scans / mo",
     highlights: [
-      "Gemini 4 Hydrogen low-latency VLA (Free Mode)",
+      "Gemini 4 Helium low-latency VLA (Free Mode)",
       "2D Orthographic Blueprint & 3D Voxel Twin",
       "JSON spatial property graph export",
     ],

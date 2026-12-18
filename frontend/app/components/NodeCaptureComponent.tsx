@@ -79,12 +79,12 @@ export default function NodeCaptureComponent({
     const hasAutoTriggered = useRef(false);
 
     const stepOneModelLabel =
-        selectedEngine === "gemini-4-hydrogen" ? "v4 Hydrogen" : "v4 Neon Pro";
+        selectedEngine === "gemini-4-helium" ? "v4 Helium" : "v4 Neon Pro";
 
     const steps = [
         { id: 1, label: "Topology & Parametric SLAM Graph", model: stepOneModelLabel },
-        { id: 2, label: "Text-Bridge & CAD Blueprint Synthesis", model: "v4 Hydrogen" },
-        { id: 3, label: "Visual Object Grounding & Metric BBoxes", model: "v4 Hydrogen" },
+        { id: 2, label: "Text-Bridge & CAD Blueprint Synthesis", model: "v4 Helium" },
+        { id: 3, label: "Visual Object Grounding & Metric BBoxes", model: "v4 Helium" },
         { id: 4, label: "3DGS / NeRF / Point Cloud & 360° Synthesis", model: "3D Engine" },
     ];
 

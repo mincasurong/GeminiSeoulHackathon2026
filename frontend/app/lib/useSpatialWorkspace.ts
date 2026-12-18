@@ -135,7 +135,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
   const [viewMode, setViewMode] = useState<ViewMode>("MAP");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [fontSize, setFontSize] = useState<"S" | "M" | "L">("M");
-  const [selectedEngine, setSelectedEngine] = useState<EngineType>("gemini-4-hydrogen");
+  const [selectedEngine, setSelectedEngine] = useState<EngineType>("gemini-4-helium");
   const [workspaceId, setWorkspaceId] = useState<string>(initialWorkspaceId);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -256,7 +256,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       if (profile.is_admin) {
         setSelectedEngine("gemini-4-neon");
       } else {
-        setSelectedEngine("gemini-4-hydrogen");
+        setSelectedEngine("gemini-4-helium");
       }
       addSystemLog(
         `[AUTH] Signed in via Google OAuth as ${profile.name} (${profile.email})${
@@ -283,7 +283,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     setUserProfile(null);
     setIsAdminModalOpen(false);
     setWorkspaceId("default");
-    setSelectedEngine("gemini-4-hydrogen");
+    setSelectedEngine("gemini-4-helium");
     addSystemLog("[AUTH] Signed out of Google account; reverted to default free workspace.");
   }, [addSystemLog]);
 
@@ -296,7 +296,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
       );
       setWorkspaceInfo(updated);
       if (newTier === "free" && !userProfile?.is_admin && selectedEngine === "gemini-4-neon") {
-        setSelectedEngine("gemini-4-hydrogen");
+        setSelectedEngine("gemini-4-helium");
       } else if (newTier !== "free") {
         setSelectedEngine("gemini-4-neon");
       }
@@ -312,7 +312,7 @@ export function useSpatialWorkspace(initialWorkspaceId = "default") {
     (updatedWorkspace: WorkspaceInfo, orderId: string) => {
       setWorkspaceInfo(updatedWorkspace);
       if (updatedWorkspace.tier === "free" && !userProfile?.is_admin) {
-        setSelectedEngine("gemini-4-hydrogen");
+        setSelectedEngine("gemini-4-helium");
         addSystemLog(
           `[BILLING] Subscription canceled (${orderId}) — reverted to ${updatedWorkspace.plan_name}`
         );

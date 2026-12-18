@@ -175,14 +175,14 @@ export default function SaasHeaderBar({
               </button>
               <button
                 type="button"
-                onClick={() => onSelectEngine("gemini-4-hydrogen")}
+                onClick={() => onSelectEngine("gemini-4-helium")}
                 className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
-                  selectedEngine === "gemini-4-hydrogen"
+                  selectedEngine === "gemini-4-helium"
                     ? "bg-sky-400 text-slate-950"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                v4 Hydrogen
+                v4 Helium
               </button>
             </div>
           )}

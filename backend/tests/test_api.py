@@ -29,7 +29,8 @@ def test_health_endpoint():
     cfg_res = client.get("/api/config")
     assert cfg_res.status_code == 200
     cfg = cfg_res.json()
-    assert cfg["defaultEngine"] == "gemini-4-hydrogen"
+    assert cfg["defaultEngine"] == "gemini-4-helium"
+    assert cfg["thinkingLevel"] == "HIGH"
     assert "gcpProjectId" in cfg
 
 
@@ -40,7 +41,7 @@ def test_engines_endpoint():
     assert "engines" in data
     ids = [e["id"] for e in data["engines"]]
     assert "gemini-4-neon" in ids
-    assert "gemini-4-hydrogen" in ids
+    assert "gemini-4-helium" in ids
 
 
 def test_graph_endpoint_empty():
@@ -327,7 +328,7 @@ def test_upload_size_limit_and_rate_limiting(monkeypatch):
     files = [("images", ("huge.jpg", io.BytesIO(oversized_bytes), "image/jpeg"))]
     upload_res = client.post(
         "/api/upload-node",
-        data={"node_name": "Oversized Room", "engine": "gemini-4-hydrogen", "workspace_id": "default"},
+        data={"node_name": "Oversized Room", "engine": "gemini-4-helium", "workspace_id": "default"},
         files=files,
     )
     assert upload_res.status_code == 413

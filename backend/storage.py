@@ -368,9 +368,9 @@ TIER_CONFIG: Dict[str, Dict[str, Any]] = {
     "free": {
         "plan_name": "Starter B2C (Free)",
         "scans_limit": 10,
-        "allowed_engines": ["gemini-4-hydrogen"],
+        "allowed_engines": ["gemini-4-helium"],
         "features": [
-            "Gemini 4 Hydrogen Low-Latency VLA",
+            "Gemini 4 Helium Low-Latency VLA",
             "Photorealistic 2D Blueprint & CAD Mode",
             "3D Voxel Digital Twin",
             "JSON Topology Export",
@@ -379,7 +379,7 @@ TIER_CONFIG: Dict[str, Dict[str, Any]] = {
     "pro": {
         "plan_name": "Pro Space Architect (B2C / AEC)",
         "scans_limit": 50,
-        "allowed_engines": ["gemini-4-hydrogen", "gemini-4-neon"],
+        "allowed_engines": ["gemini-4-helium", "gemini-4-neon"],
         "features": [
             "Gemini 4 Neon Deep SLAM & Loop Closure",
             "Parametric CAD SVG & AutoCAD DXF Export",
@@ -390,7 +390,7 @@ TIER_CONFIG: Dict[str, Dict[str, Any]] = {
     "enterprise": {
         "plan_name": "Enterprise Robotics & Fleet API (B2B)",
         "scans_limit": 9999,
-        "allowed_engines": ["gemini-4-hydrogen", "gemini-4-neon"],
+        "allowed_engines": ["gemini-4-helium", "gemini-4-neon"],
         "features": [
             "Gemini 4 Neon SLAM & Trajectory Planner",
             "ROS2 Nav2 FollowWaypoints Mission Dispatch",

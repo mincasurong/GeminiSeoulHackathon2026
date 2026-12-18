@@ -43,7 +43,7 @@ export default function CommandBarComponent({
     const terminalEndRef = useRef<HTMLDivElement>(null);
 
     const engineBadgeLabel =
-        selectedEngine === "gemini-4-hydrogen" ? "v4 Hydrogen VLA" : "v4 Neon VLA";
+        selectedEngine === "gemini-4-helium" ? "v4 Helium VLA" : "v4 Neon VLA";
 
     useEffect(() => {
         if (terminalEndRef.current) {

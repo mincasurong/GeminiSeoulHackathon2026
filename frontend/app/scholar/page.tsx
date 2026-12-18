@@ -62,7 +62,7 @@ export default function ScholarPage() {
         </Link>
         <div className={styles.badgeGroup}>
           <span className={styles.awardBadge}>1st Place — Hard Tech Spatial AI</span>
-          <span className={styles.modelBadge}>v4 Neon &amp; Hydrogen VLA</span>
+          <span className={styles.modelBadge}>v4 Neon &amp; Helium VLA</span>
           <a
             href="https://mincasurong.github.io"
             target="_blank"

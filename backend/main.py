@@ -31,6 +31,7 @@ from models import (
     BillingCancelPayload, BillingCancelResponse,
     SpatialReconstructionResponse,
 )
+from model_config import MODEL_FLASH, THINKING_LEVEL_HIGH
 from vla_service import VLAService
 from reconstruction import (
     build_spatial_reconstruction,
@@ -375,7 +376,8 @@ def get_runtime_config():
         "version": "4.0.0",
         "service": "SPATIAL_OS Cloud",
         "gcpProjectId": GCP_PROJECT_ID,
-        "defaultEngine": "gemini-4-hydrogen",
+        "defaultEngine": MODEL_FLASH,
+        "thinkingLevel": THINKING_LEVEL_HIGH,
         "googleClientId": (
             os.environ.get("GOOGLE_CLIENT_ID")
             or os.environ.get("NEXT_PUBLIC_GOOGLE_CLIENT_ID")
@@ -570,15 +572,15 @@ async def get_engines():
                 badge="NEON PRO"
             ),
             EngineInfo(
-                id="gemini-4-hydrogen",
-                name="Gemini 4 Hydrogen (Ultra-Low Latency VLA)",
+                id="gemini-4-helium",
+                name="Gemini 4 Helium (Ultra-Low Latency VLA · High Thinking)",
                 available=True,
                 tier="free",
-                badge="HYDROGEN"
+                badge="HELIUM"
             ),
             EngineInfo(
                 id="gemini",
-                name="Gemini 4 Neon + Hydrogen Hybrid",
+                name="Gemini 4 Neon + Helium Hybrid",
                 available=True,
                 tier="pro",
                 badge="HYBRID"
@@ -713,7 +715,7 @@ async def _run_vla_pipeline(
     ws_info = store.ensure_workspace(workspace_id)
     effective_engine = engine
     if effective_engine not in ws_info["allowed_engines"] and effective_engine != "gemini":
-        effective_engine = "gemini-4-hydrogen"
+        effective_engine = MODEL_FLASH
 
     yield {"step": 1, "status": "running", "label": "Step 1/3: Extracting SLAM keypoints & parametric topology..."}
 
