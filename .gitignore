@@ -1,0 +1,46 @@
+# Environment & Secrets
+.env
+*.env
+.env.*
+!.env.example
+!backend/.env.example
+deploy.local.ps1
+*.local.ps1
+*.local.sh
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+backend/venv/
+backend/.spatial_os.db
+backend/.spatial_os.db-*
+
+# Node
+node_modules/
+.next/
+frontend/.next/
+frontend/node_modules/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# API test
+API_TEST.py
+
+# Reference / personal files
+spatial-ai-node-analyzer/
+hackathon_todolist.md
+.agents_references/
+
+to-do-list.md
+architecture.md
+
+# Sample input images (prevent repo bloat)
+frontend/public/input_imgs/

@@ -1,0 +1,29 @@
+# Git & CI
+.git
+.github
+.gitignore
+
+# Node / Next.js artifacts
+node_modules
+frontend/node_modules
+frontend/.next
+frontend/out
+npm-debug.log*
+
+# Python / Backend artifacts
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.venv
+venv
+env
+
+# Local databases & secrets
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+backend/.env
+frontend/.env*

@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+python-multipart
+google-genai
+google-auth>=2.29.0
+pydantic
+networkx
+python-dotenv
+numpy>=1.26.0
+Pillow>=10.3.0
